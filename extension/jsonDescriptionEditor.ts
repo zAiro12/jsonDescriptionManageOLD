@@ -1,4 +1,5 @@
 import * as vscode from 'vscode'
+import { readFileSync } from 'node:fs'
 
 export class JsonDescriptionEditorProvider implements vscode.CustomTextEditorProvider {
   static readonly viewType = 'jsonDescriptionManager.editor'
@@ -63,8 +64,7 @@ export class JsonDescriptionEditorProvider implements vscode.CustomTextEditorPro
 
   private getHtml(webview: vscode.Webview, distUri: vscode.Uri): string {
     const indexUri = vscode.Uri.joinPath(distUri, 'index.html')
-    const fs = require('fs') as typeof import('fs')
-    let html = fs.readFileSync(indexUri.fsPath, 'utf8')
+    let html = readFileSync(indexUri.fsPath, 'utf8')
     const assetUri = vscode.Uri.joinPath(distUri, 'assets')
     const assetBase = webview.asWebviewUri(assetUri).toString()
 
