@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue'
-import { EditorView } from '@codemirror/view'
-import { Codemirror as CodeMirror } from 'vue-codemirror'
-import { markdown } from '@codemirror/lang-markdown'
-import { oneDark } from '@codemirror/theme-one-dark'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue'
 import DescriptionTreeNode from './DescriptionTreeNode.vue'
 import type { DescriptionTreeItem } from './DescriptionTreeNode.vue'
+
+const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'))
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 type DescriptionEntry = {
@@ -25,12 +23,6 @@ type ThemeMode = 'dark' | 'light'
 const theme = ref<ThemeMode>('dark')
 const sidebarWidth = ref(292)
 const localSaveStatus = ref<'ready' | 'saving' | 'saved' | 'error'>('ready')
-const editorView = shallowRef<EditorView | null>(null)
-const extensions = computed(() => [
-  markdown(),
-  EditorView.lineWrapping,
-  ...(theme.value === 'dark' ? [oneDark] : []),
-])
 
 declare global {
   interface Window {
@@ -62,7 +54,6 @@ async function handleHostMessage(event: MessageEvent) {
       data.value = parsed as JsonValue
       hasLoaded.value = true
       activeId.value = ''
-      editorView.value = null
       await nextTick()
       applyingHostDocument = false
     }
@@ -296,7 +287,6 @@ async function loadFile(event: Event) {
     hasLoaded.value = true
     fileName.value = file.name
     activeId.value = ''
-    editorView.value = null
     showNotice(`File caricato: ${file.name}`)
   } catch (err) {
     hasLoaded.value = false
@@ -336,73 +326,11 @@ function validateAndDownload() {
   }
 }
 
-function handleEditorReady(payload: { view: EditorView }) {
-  editorView.value = payload.view
-}
-
-function applyWrap(before: string, after = before, placeholder = 'testo') {
-  const view = editorView.value
-  if (!view) return
-  const range = view.state.selection.main
-  const selectedText = view.state.doc.sliceString(range.from, range.to)
-  const content = selectedText || placeholder
-  const selectionStart = range.from + before.length
-
-  view.dispatch({
-    changes: { from: range.from, to: range.to, insert: `${before}${content}${after}` },
-    selection: { anchor: selectionStart, head: selectionStart + content.length },
-  })
-  view.focus()
-}
-
-function applyLinePrefix(prefix: string, mode: 'heading' | 'bullet' | 'number' | 'quote') {
-  const view = editorView.value
-  if (!view) return
-  const cursor = view.state.selection.main.head
-  const line = view.state.doc.lineAt(cursor)
-  const patterns: Record<typeof mode, RegExp> = {
-    heading: /^#{1,6}\s/,
-    bullet: /^[-*+]\s/,
-    number: /^\d+\.\s/,
-    quote: /^>\s/,
-  }
-  const existing = line.text.match(patterns[mode])?.[0] ?? ''
-  const insert = existing === prefix ? '' : prefix
-  view.dispatch({
-    changes: { from: line.from, to: line.from + existing.length, insert },
-    selection: { anchor: cursor + insert.length - existing.length },
-  })
-  view.focus()
-}
-
-function insertHorizontalRule() {
-  const view = editorView.value
-  if (!view) return
-  const cursor = view.state.selection.main.head
-  const insert = '\n\n---\n\n'
-  view.dispatch({ changes: { from: cursor, insert }, selection: { anchor: cursor + insert.length } })
-  view.focus()
-}
-
-function insertCodeBlock() {
-  const fence = String.fromCharCode(96, 96, 96)
-  applyWrap(fence + '\n', '\n' + fence, 'codice')
-}
-
-function insertLink() {
-  applyWrap('[', '](https://)', 'testo del link')
-}
-
-function handleEditorChange(value: string) {
-  selected.value?.update(value)
-}
-
 function resetFile() {
   data.value = null
   hasLoaded.value = false
   fileName.value = 'Nessun file selezionato'
   activeId.value = ''
-  editorView.value = null
   error.value = ''
   notice.value = ''
 }
@@ -517,53 +445,13 @@ function resetFile() {
           <span v-if="selected" class="field-counter">DESCRIPTION {{ selectedIndex }} / {{ descriptions.length }}</span>
         </div>
 
-        <div v-if="selected" class="editor-surface">
-          <div class="word-toolbar" role="toolbar" aria-label="Formattazione Markdown">
-            <div class="toolbar-group">
-              <button type="button" title="Titolo 1" @mousedown.prevent @click="applyLinePrefix('# ', 'heading')">H1</button>
-              <button type="button" title="Titolo 2" @mousedown.prevent @click="applyLinePrefix('## ', 'heading')">H2</button>
-              <button type="button" title="Titolo 3" @mousedown.prevent @click="applyLinePrefix('### ', 'heading')">H3</button>
-            </div>
-            <span class="toolbar-divider"></span>
-            <div class="toolbar-group">
-              <button type="button" title="Grassetto" @mousedown.prevent @click="applyWrap('**')"><strong>B</strong></button>
-              <button type="button" title="Corsivo" @mousedown.prevent @click="applyWrap('*')"><em>I</em></button>
-              <button type="button" title="Barrato" @mousedown.prevent @click="applyWrap('~~')"><s>S</s></button>
-              <button type="button" title="Codice in linea" @mousedown.prevent @click="applyWrap('`')"><span class="mono-icon">&lt;/&gt;</span></button>
-            </div>
-            <span class="toolbar-divider"></span>
-            <div class="toolbar-group">
-              <button type="button" title="Elenco puntato" @mousedown.prevent @click="applyLinePrefix('- ', 'bullet')">• Lista</button>
-              <button type="button" title="Elenco numerato" @mousedown.prevent @click="applyLinePrefix('1. ', 'number')">1. Lista</button>
-              <button type="button" title="Citazione" @mousedown.prevent @click="applyLinePrefix('> ', 'quote')">❝</button>
-            </div>
-            <span class="toolbar-divider"></span>
-            <div class="toolbar-group">
-              <button type="button" title="Inserisci link" @mousedown.prevent @click="insertLink">↗ Link</button>
-              <button type="button" title="Blocco codice" @mousedown.prevent @click="insertCodeBlock">{ }</button>
-              <button type="button" title="Linea orizzontale" @mousedown.prevent @click="insertHorizontalRule">―</button>
-            </div>
-            <div class="toolbar-spacer"></div>
-          </div>
-
-          <CodeMirror
+        <MarkdownEditor
+            v-if="selected"
             :key="selected.id"
             :model-value="selected.value"
-            :extensions="extensions"
-            class="markdown-editor"
-            @ready="handleEditorReady"
-            @update:model-value="handleEditorChange"
+            :theme="theme"
+            @update:model-value="selected.update($event)"
           />
-
-          <div class="editor-status">
-            <span>MARKDOWN · MODIFICA DIRETTA</span>
-            <span>{{ selected.value.length }} caratteri · {{ selected.value.split('\n').length }} righe</span>
-          </div>
-          <details class="source-preview">
-            <summary>Visualizza il valore Markdown sorgente</summary>
-            <pre>{{ selected.value || 'La descrizione è vuota.' }}</pre>
-          </details>
-        </div>
 
         <div v-else class="no-selection">
           <span class="no-selection-mark">¶</span>
