@@ -71,14 +71,19 @@
   "description": "Edita le proprietà description dei file JSON con Markdown.",
   "publisher": "zairo12",
   "main": "./dist-extension/extension.cjs",
-  "categories": ["Other"],
-  "activationEvents": ["onCustomEditor:jsonDescriptionManager.editor"],
+  "categories": [
+    "Other"
+  ],
   "contributes": {
     "customEditors": [
       {
         "viewType": "jsonDescriptionManager.editor",
         "displayName": "JSON Description Manager",
-        "selector": [{ "filenamePattern": "*.json" }],
+        "selector": [
+          {
+            "filenamePattern": "*.json"
+          }
+        ],
         "priority": "option"
       }
     ]
