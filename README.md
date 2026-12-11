@@ -16,6 +16,23 @@
 
 ---
 
+## Versione online e download dell'estensione
+
+- **Web App:** [Apri JSON Description Manager](https://zairo12.github.io/jsonDescriptionManage/)
+- **Estensione VS Code:** [Scarica l'ultima versione (.vsix)](https://github.com/zAiro12/jsonDescriptionManage/releases/latest/download/json-description-manager.vsix)
+- **Codice sorgente:** [GitHub](https://github.com/zAiro12/jsonDescriptionManage)
+
+La Web App viene pubblicata automaticamente su GitHub Pages a ogni push su `main`. Per abilitarla la prima volta, apri **Settings → Pages** nel repository e seleziona **GitHub Actions** come sorgente di pubblicazione.
+
+L'estensione viene impacchettata e allegata automaticamente a una GitHub Release quando viene pubblicato un tag che inizia con `v`. Per creare una release:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Dopo il completamento del workflow, il file `json-description-manager.vsix` sarà disponibile nel link di download qui sopra. Per installarlo in VS Code, apri la vista **Extensions**, seleziona il menu `...`, scegli **Install from VSIX...** e seleziona il file scaricato.
+
 ## Panoramica
 
 **JSON Description Manager** è una single-page application (SPA) realizzata con Vue. È pensata per modificare in modo pratico tutte le proprietà chiamate `description` presenti in un file JSON, anche quando si trovano a livelli profondi di oggetti e array.
