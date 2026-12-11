@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import CodeMirror from '@uiw/vue-codemirror'
+import { computed, ref } from 'vue'
+import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 
@@ -13,7 +13,7 @@ const error = ref('')
 const notice = ref('')
 const activePath = ref('')
 const darkEditor = ref(false)
-const extensions = [markdown()]
+const extensions = computed(() => (darkEditor.value ? [markdown(), oneDark] : [markdown()]))
 
 function isRecord(value: JsonValue): value is { [key: string]: JsonValue } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -115,7 +115,6 @@ function resetFile() {
   error.value = ''
   notice.value = ''
 }
-onBeforeUnmount(() => { /* object URLs are revoked immediately after download */ })
 </script>
 
 <template>
@@ -198,8 +197,7 @@ onBeforeUnmount(() => { /* object URLs are revoked immediately after download */
             <CodeMirror
               :model-value="selected.value"
               :extensions="extensions"
-              :theme="darkEditor ? oneDark : undefined"
-              :basic-setup="{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }"
+              :style="{ height: '190px' }"
               class="markdown-editor"
               @update:model-value="selected.update"
             />
