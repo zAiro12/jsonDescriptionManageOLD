@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -23,7 +23,7 @@ const notice = ref('')
 const activeId = ref('')
 const darkEditor = ref(false)
 const editorView = shallowRef<EditorView | null>(null)
-const extensions = computed(() => (darkEditor.value ? [markdown(), oneDark] : [markdown()]))
+const extensions = computed(() => [markdown(), EditorView.lineWrapping, ...(darkEditor.value ? [oneDark] : [])])
 
 function isRecord(value: JsonValue): value is { [key: string]: JsonValue } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
