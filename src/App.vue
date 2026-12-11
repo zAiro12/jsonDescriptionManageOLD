@@ -15,7 +15,7 @@ type DescriptionEntry = {
   update: (value: string) => void
 }
 
-const data = ref<JsonValue>(null)
+const data = shallowRef<JsonValue>(null)
 const hasLoaded = ref(false)
 const fileName = ref('Nessun file selezionato')
 const error = ref('')
@@ -216,11 +216,15 @@ function formatPath(parts: string[]): string {
 function setAtPath(root: JsonValue, path: string[], value: string) {
   let current: JsonValue = root
   for (const part of path.slice(0, -1)) {
-    if (Array.isArray(current)) current = current[Number(part)]
-    else if (isRecord(current)) current = current[part]
+    let next: JsonValue | undefined
+    if (Array.isArray(current)) next = current[Number(part)]
+    else if (isRecord(current)) next = current[part]
     else return
+    if (next === undefined) return
+    current = next
   }
   const last = path[path.length - 1]
+  if (last === undefined) return
   if (Array.isArray(current)) current[Number(last)] = value
   else if (isRecord(current)) current[last] = value
 }
@@ -276,6 +280,7 @@ const treeState = computed(() => hasLoaded.value
 const descriptionTree = computed(() => treeState.value.nodes)
 const descriptions = computed(() => treeState.value.entries)
 const selected = computed(() => descriptions.value.find((item) => item.id === activeId.value) ?? descriptions.value[0])
+const selectedIndex = computed(() => selected.value ? descriptions.value.findIndex((item) => item.id === selected.value?.id) + 1 : 0)
 
 async function loadFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -508,7 +513,7 @@ function resetFile() {
             <h2>{{ selected?.path ?? 'Nessuna description selezionata' }}</h2>
             <p v-if="selected">Modifica il testo qui sotto. Il contenuto aggiornato verrà mantenuto nel JSON originale.</p>
           </div>
-          <span v-if="selected" class="field-counter">DESCRIPTION {{ descriptions.findIndex(item => item.id === selected.id) + 1 }} / {{ descriptions.length }}</span>
+          <span v-if="selected" class="field-counter">DESCRIPTION {{ selectedIndex }} / {{ descriptions.length }}</span>
         </div>
 
         <div v-if="selected" class="editor-surface">
