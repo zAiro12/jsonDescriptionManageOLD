@@ -195,7 +195,8 @@ function insertHorizontalRule() {
 }
 
 function insertCodeBlock() {
-  applyWrap('`\n', '\n`', 'codice')
+  const fence = String.fromCharCode(96, 96, 96)
+  applyWrap(fence + '\n', '\n' + fence, 'codice')
 }
 
 function insertLink() {
