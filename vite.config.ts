@@ -18,4 +18,30 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              test: /node_modules\/(?:@codemirror\/view|@codemirror\/state|@codemirror\/commands)/,
+              name: 'codemirror-core',
+            },
+            {
+              test: /node_modules\/(?:@codemirror\/language|@codemirror\/lang-markdown|@lezer\/)/,
+              name: 'codemirror-language',
+            },
+            {
+              test: /node_modules\/(?:@codemirror\/theme-one-dark|@codemirror\/autocomplete|@codemirror\/lint)/,
+              name: 'codemirror-addons',
+            },
+            {
+              test: /node_modules\/vue-codemirror/,
+              name: 'vue-codemirror',
+            },
+          ],
+        },
+      },
+    },
+  },
 })
