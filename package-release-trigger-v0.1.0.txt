@@ -1,0 +1,1 @@
+Trigger automatic packaging of the v0.1.0 VS Code extension release.
