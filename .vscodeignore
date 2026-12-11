@@ -1,0 +1,11 @@
+.git/**
+.github/**
+.vscode/**
+src/**
+extension/**
+scripts/**
+node_modules/**
+coverage/**
+*.tsbuildinfo
+!dist/**
+!dist-extension/**
