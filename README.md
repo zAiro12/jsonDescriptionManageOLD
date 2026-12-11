@@ -255,3 +255,32 @@ Evita di usare la persistenza locale come unico archivio per file importanti: es
 
 [github.com/zAiro12/jsonDescriptionManage](https://github.com/zAiro12/jsonDescriptionManage)
 
+
+---
+
+## Estensione per Visual Studio Code
+
+Il repository include anche una prima implementazione dell'estensione **JSON Description Manager**. Usa la stessa interfaccia Vue della versione browser, ospitata in un Webview, mentre VS Code gestisce il documento JSON aperto.
+
+### Requisiti aggiuntivi
+
+- Visual Studio Code 1.90 o successivo.
+- Le dipendenze npm installate nella cartella principale.
+
+### Avvio in modalità sviluppo
+
+```bash
+npm install
+npm run build:all
+```
+
+Apri la cartella del repository in VS Code, vai su **Run and Debug** e avvia **Run JSON Description Manager Extension** (oppure premi `F5`). Nella finestra di sviluppo apri un file JSON e seleziona **JSON Description Manager** come editor.
+
+### Salvataggio
+
+- Le modifiche vengono applicate al documento gestito da VS Code.
+- `Ctrl+S` su Windows/Linux e `Cmd+S` su macOS usano il normale salvataggio di VS Code.
+- Non viene usato `localStorage`.
+- Nell'estensione non sono previsti download o file esportati separati.
+
+La build dell'interfaccia viene generata in `dist/`; il bundle dell'estensione viene generato in `dist-extension/`.
