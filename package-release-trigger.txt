@@ -1,0 +1,1 @@
+Initial VS Code extension release trigger for v0.1.0.
