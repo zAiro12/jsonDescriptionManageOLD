@@ -1117,6 +1117,8 @@ body { background: var(--app-background, #f2f2f2); }
   --tree-hover: #01468a;
   --tree-count-bg: #2a3142;
   --tree-count-text: #f2f2f2;
+  --tree-icon: #f2f2f2;
+  --tree-indicator: #f2f2f2;
   --tree-active-bg: #01468a;
   --tree-active-border: #6284bb;
 }
