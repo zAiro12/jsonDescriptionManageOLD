@@ -15,8 +15,7 @@
     "lint:eslint": "eslint . --fix --cache",
     "format": "prettier --write --experimental-cli src/",
     "build:extension": "node scripts/build-extension.mjs",
-    "build:all": "npm run build && npm run build:extension",
-    "package:extension": "npm run build:all && vsce package"
+    "build:all": "npm run build && npm run build:extension"
   },
   "dependencies": {
     "pinia": "^4.1.0",
