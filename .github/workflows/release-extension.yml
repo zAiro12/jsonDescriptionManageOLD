@@ -13,10 +13,17 @@ jobs:
   package-and-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p source
+          curl --fail --silent --show-error --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/refs/heads/main" \
+            | tar -xz --strip-components=1 -C source
+          cp -a source/. .
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
