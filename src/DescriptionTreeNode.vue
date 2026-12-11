@@ -86,11 +86,11 @@ watch(expanded, (value) => {
 .tree-description:hover { background: var(--tree-hover, #edf2f8); }
 .tree-description.active { background: var(--tree-active-bg, #e8eef7); border-color: var(--tree-active-border, #d6e0ef); }
 .tree-description.active::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 3px; background: #ff168e; border-radius: 2px; }
-.tree-leaf-icon { color: var(--ls-midnight, #01468a); font-size: 16px; width: 14px; text-align: center; }
+.tree-leaf-icon { color: var(--tree-icon, #01468a); font-size: 16px; width: 14px; text-align: center; }
 .tree-leaf-copy { flex: 1; min-width: 0; }
 .tree-leaf-copy strong,.tree-leaf-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-leaf-copy strong { font-size: 11px; font-weight: 600; }
 .tree-leaf-copy small { margin-top: 2px; color: var(--tree-muted, #7d8794); font: 9px Aptos, Arial, sans-serif; }
 .tree-active-indicator { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
-.tree-description.active .tree-active-indicator { background: var(--ls-frost, #01468a); }
+.tree-description.active .tree-active-indicator { background: var(--tree-indicator, #01468a); }
 </style>
