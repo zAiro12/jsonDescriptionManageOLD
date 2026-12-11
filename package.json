@@ -22,7 +22,8 @@
     "@codemirror/lang-markdown": "^6.3.2",
     "@codemirror/theme-one-dark": "^6.1.2",
     "vue-codemirror": "^6.1.1",
-    "codemirror": "^6.0.2"
+    "codemirror": "^6.0.2",
+    "@codemirror/view": "^6.0.0"
   },
   "devDependencies": {
     "@tsconfig/node26": "^26.0.2",
