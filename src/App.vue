@@ -1108,6 +1108,7 @@ body { background: var(--app-background, #f2f2f2); }
 .theme-dark .no-selection p,
 .theme-dark footer { color: #d4d7df; }
 .theme-dark .storage-status { color: #f2f2f2; }
+.theme-dark .eyebrow { color: #f2f2f2; }
 .theme-dark .workspace-grid { background: #2a3142; border-color: #6284bb; }
 .theme-dark .tree-panel { background: #3c3c3b; border-right-color: #6284bb; }
 .theme-dark .tree-panel {
@@ -1155,6 +1156,12 @@ body { background: var(--app-background, #f2f2f2); }
 .theme-dark .privacy-note { color: #f2f2f2; }
 .theme-dark .empty-state code { color: #f2f2f2; background: #01468a; }
 .theme-dark .empty-symbol { color: #f2f2f2; border-color: #6284bb; }
+.button-theme {
+  color: #01468a;
+  background: #ffffff;
+  border: 1px solid #cbd4df;
+}
+.button-theme:hover { background: #f2f2f2; border-color: #6284bb; }
 .theme-dark .button-secondary,
 .theme-dark .button-theme { color: #f2f2f2; background: #3c3c3b; border-color: #6284bb; }
 .theme-dark .button-secondary:hover,
