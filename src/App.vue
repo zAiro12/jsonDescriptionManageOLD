@@ -1,47 +1,36 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
+import type { EditorView } from '@codemirror/view'
 import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
+import DescriptionTreeNode from './DescriptionTreeNode.vue'
+import type { DescriptionTreeItem } from './DescriptionTreeNode.vue'
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
-type DescriptionEntry = { path: string; value: string; update: (value: string) => void }
+type DescriptionEntry = {
+  id: string
+  path: string
+  value: string
+  update: (value: string) => void
+}
 
-const data = ref<JsonValue | null>(null)
-const fileName = ref('data.json')
+const data = ref<JsonValue>(null)
+const hasLoaded = ref(false)
+const fileName = ref('Nessun file selezionato')
 const error = ref('')
 const notice = ref('')
-const activePath = ref('')
+const activeId = ref('')
 const darkEditor = ref(false)
+const editorView = shallowRef<EditorView | null>(null)
 const extensions = computed(() => (darkEditor.value ? [markdown(), oneDark] : [markdown()]))
 
 function isRecord(value: JsonValue): value is { [key: string]: JsonValue } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function findDescriptions(root: JsonValue): DescriptionEntry[] {
-  const found: DescriptionEntry[] = []
-  function visit(value: JsonValue, path: string[]) {
-    if (Array.isArray(value)) {
-      value.forEach((item, index) => visit(item, [...path, String(index)]))
-      return
-    }
-    if (!isRecord(value)) return
-    for (const [key, child] of Object.entries(value)) {
-      const currentPath = [...path, key]
-      if (key === 'description' && typeof child === 'string') {
-        found.push({
-          path: currentPath.join('.'),
-          value: child,
-          update: (next) => setAtPath(root, currentPath, next),
-        })
-      } else {
-        visit(child, currentPath)
-      }
-    }
-  }
-  visit(root, [])
-  return found
+function formatPath(parts: string[]): string {
+  return parts.reduce((path, part) => /^\d+$/.test(part) ? `${path}[${part}]` : `${path}.${part}`, '$')
 }
 
 function setAtPath(root: JsonValue, path: string[], value: string) {
@@ -56,25 +45,76 @@ function setAtPath(root: JsonValue, path: string[], value: string) {
   else if (isRecord(current)) current[last] = value
 }
 
-const descriptions = computed(() => data.value === null ? [] : findDescriptions(data.value))
-const selected = computed(() => descriptions.value.find(item => item.path === activePath.value) ?? descriptions.value[0])
-const jsonPreview = computed(() => data.value === null ? '' : JSON.stringify(data.value, null, 2))
+function buildDescriptionTree(root: JsonValue): { nodes: DescriptionTreeItem[]; entries: DescriptionEntry[] } {
+  const entries: DescriptionEntry[] = []
+
+  function countDescriptions(nodes: DescriptionTreeItem[]): number {
+    return nodes.reduce((total, node) => total + (node.kind === 'description' ? 1 : node.count ?? 0), 0)
+  }
+
+  function createNode(value: JsonValue, path: string[], label: string): DescriptionTreeItem | null {
+    if (Array.isArray(value)) {
+      const children = value
+        .map((child, index) => createNode(child, [...path, String(index)], `[${index}]`))
+        .filter((node): node is DescriptionTreeItem => node !== null)
+      return children.length
+        ? { id: JSON.stringify(path), label, kind: 'branch', count: countDescriptions(children), children }
+        : null
+    }
+    if (!isRecord(value)) return null
+
+    const children: DescriptionTreeItem[] = []
+    for (const [key, child] of Object.entries(value)) {
+      const childPath = [...path, key]
+      if (key === 'description' && typeof child === 'string') {
+        const entry: DescriptionEntry = {
+          id: JSON.stringify(childPath),
+          path: formatPath(childPath),
+          value: child,
+          update: (next) => setAtPath(root, childPath, next),
+        }
+        entries.push(entry)
+        children.push({ id: entry.id, label: 'description', kind: 'description', path: entry.path })
+      } else {
+        const childNode = createNode(child, childPath, key)
+        if (childNode) children.push(childNode)
+      }
+    }
+
+    return children.length
+      ? { id: JSON.stringify(path), label, kind: 'branch', count: countDescriptions(children), children }
+      : null
+  }
+
+  const rootNode = createNode(root, [], 'root')
+  return { nodes: rootNode?.children ?? [], entries }
+}
+
+const treeState = computed(() => hasLoaded.value
+  ? buildDescriptionTree(data.value)
+  : { nodes: [], entries: [] })
+const descriptionTree = computed(() => treeState.value.nodes)
+const descriptions = computed(() => treeState.value.entries)
+const selected = computed(() => descriptions.value.find((item) => item.id === activeId.value) ?? descriptions.value[0])
+const jsonPreview = computed(() => hasLoaded.value ? JSON.stringify(data.value, null, 2) : '')
 
 async function loadFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+
   error.value = ''
   notice.value = ''
   try {
-    const text = await file.text()
-    const parsed: unknown = JSON.parse(text)
-    if (parsed === undefined) throw new Error('Il file non contiene un valore JSON valido.')
+    const parsed: unknown = JSON.parse(await file.text())
     data.value = parsed as JsonValue
+    hasLoaded.value = true
     fileName.value = file.name
-    activePath.value = ''
+    activeId.value = ''
+    editorView.value = null
     notice.value = `File caricato: ${file.name}`
   } catch (err) {
+    hasLoaded.value = false
     data.value = null
     error.value = err instanceof Error ? err.message : 'Impossibile leggere il file.'
   } finally {
@@ -85,10 +125,8 @@ async function loadFile(event: Event) {
 function validateAndDownload() {
   error.value = ''
   notice.value = ''
-  if (data.value === null) {
-    error.value = 'Carica prima un file JSON.'
-    return
-  }
+  if (!hasLoaded.value) return
+
   try {
     const serialized = JSON.stringify(data.value, null, 2)
     if (typeof serialized !== 'string') throw new Error('Il contenuto non può essere serializzato.')
@@ -101,17 +139,79 @@ function validateAndDownload() {
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     notice.value = 'JSON valido: download avviato.'
   } catch (err) {
     error.value = err instanceof Error ? `Validazione non superata: ${err.message}` : 'Errore durante la validazione.'
   }
 }
 
+function handleEditorReady(payload: { view: EditorView }) {
+  editorView.value = payload.view
+}
+
+function applyWrap(before: string, after = before, placeholder = 'testo') {
+  const view = editorView.value
+  if (!view) return
+  const range = view.state.selection.main
+  const selectedText = view.state.doc.sliceString(range.from, range.to)
+  const content = selectedText || placeholder
+  const selectionStart = range.from + before.length
+
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: `${before}${content}${after}` },
+    selection: { anchor: selectionStart, head: selectionStart + content.length },
+  })
+  view.focus()
+}
+
+function applyLinePrefix(prefix: string, mode: 'heading' | 'bullet' | 'number' | 'quote') {
+  const view = editorView.value
+  if (!view) return
+  const cursor = view.state.selection.main.head
+  const line = view.state.doc.lineAt(cursor)
+  const patterns: Record<typeof mode, RegExp> = {
+    heading: /^#{1,6}\s/,
+    bullet: /^[-*+]\s/,
+    number: /^\d+\.\s/,
+    quote: /^>\s/,
+  }
+  const existing = line.text.match(patterns[mode])?.[0] ?? ''
+  const insert = existing === prefix ? '' : prefix
+  view.dispatch({
+    changes: { from: line.from, to: line.from + existing.length, insert },
+    selection: { anchor: cursor + insert.length - existing.length },
+  })
+  view.focus()
+}
+
+function insertHorizontalRule() {
+  const view = editorView.value
+  if (!view) return
+  const cursor = view.state.selection.main.head
+  const insert = '\n\n---\n\n'
+  view.dispatch({ changes: { from: cursor, insert }, selection: { anchor: cursor + insert.length } })
+  view.focus()
+}
+
+function insertCodeBlock() {
+  applyWrap('`\n', '\n`', 'codice')
+}
+
+function insertLink() {
+  applyWrap('[', '](https://)', 'testo del link')
+}
+
+function handleEditorChange(value: string) {
+  selected.value?.update(value)
+}
+
 function resetFile() {
   data.value = null
-  fileName.value = 'data.json'
-  activePath.value = ''
+  hasLoaded.value = false
+  fileName.value = 'Nessun file selezionato'
+  activeId.value = ''
+  editorView.value = null
   error.value = ''
   notice.value = ''
 }
@@ -120,110 +220,282 @@ function resetFile() {
 <template>
   <main class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#" @click.prevent="resetFile">
-        <span class="brand-mark">{ }</span>
-        <span>JSON<span class="brand-light">Description</span></span>
-      </a>
-      <span class="topbar-note">LOCAL JSON WORKSPACE</span>
+      <div class="brand-lockup">
+        <span class="brand-accent"></span>
+        <div>
+          <div class="brand-name">JSON DESCRIPTION MANAGER</div>
+          <div class="brand-caption">LODESTAR · CONTENT WORKSPACE</div>
+        </div>
+      </div>
+      <span class="topbar-note">LOCAL TOOL</span>
     </header>
 
-    <section class="intro">
-      <div class="eyebrow"><span class="eyebrow-dot"></span> DEVELOPER TOOL</div>
-      <h1>Le tue descrizioni,<br /><span>in un unico posto.</span></h1>
-      <p>Importa un JSON, modifica ogni campo <code>description</code> con Markdown e scarica il risultato dopo la validazione.</p>
+    <section class="page-heading">
+      <div>
+        <span class="eyebrow">CONTENT WORKSPACE</span>
+        <h1>Description Studio</h1>
+        <p>Esplora la struttura del JSON e lavora sulle descrizioni con gli strumenti Markdown.</p>
+      </div>
+      <div class="page-actions">
+        <div class="file-meta">
+          <span class="file-meta-label">FILE ATTIVO</span>
+          <strong :title="fileName">{{ fileName }}</strong>
+        </div>
+        <label class="button button-secondary">
+          Importa JSON
+          <input type="file" accept=".json,application/json" @change="loadFile" />
+        </label>
+        <button class="button button-primary" :disabled="!hasLoaded" @click="validateAndDownload">
+          <span aria-hidden="true">↓</span> Valida e scarica
+        </button>
+      </div>
     </section>
 
-    <section class="workspace">
-      <div class="toolbar">
-        <div class="file-status">
-          <span class="status-icon">▤</span>
+    <div v-if="error" class="message message-error"><strong>Errore di lettura</strong> {{ error }}</div>
+    <div v-if="notice" class="message message-success"><strong>✓</strong> {{ notice }}</div>
+
+    <section v-if="!hasLoaded" class="empty-state">
+      <div class="empty-symbol">{ }</div>
+      <span class="eyebrow">PRONTO PER INIZIARE</span>
+      <h2>Carica un file JSON</h2>
+      <p>Il contenuto viene elaborato interamente nel browser. Individuerò automaticamente tutti i campi <code>description</code> testuali, anche negli oggetti e negli array annidati.</p>
+      <label class="button button-primary empty-upload">Seleziona file JSON<input type="file" accept=".json,application/json" @change="loadFile" /></label>
+      <span class="privacy-note">Il file non viene caricato su alcun server.</span>
+    </section>
+
+    <section v-else class="workspace-grid">
+      <aside class="tree-panel">
+        <div class="tree-panel-heading">
           <div>
-            <strong>{{ data ? fileName : 'Nessun file caricato' }}</strong>
-            <small>{{ data ? `${descriptions.length} descrizioni trovate` : 'Seleziona un file JSON per iniziare' }}</small>
+            <span class="eyebrow">NAVIGAZIONE</span>
+            <h2>Struttura JSON</h2>
           </div>
+          <span class="tree-total">{{ descriptions.length }}</span>
         </div>
-        <div class="toolbar-actions">
-          <label class="button button-secondary upload-button">
-            <span>＋</span> Importa JSON
-            <input type="file" accept=".json,application/json" @change="loadFile" />
-          </label>
-          <button class="button button-primary" :disabled="!data" @click="validateAndDownload">
-            <span>↓</span> Valida e scarica
-          </button>
+        <p class="tree-help">Apri gli oggetti per seguire i livelli del documento e seleziona una description da modificare.</p>
+        <div v-if="descriptionTree.length" class="tree-scroll">
+          <DescriptionTreeNode
+            v-for="node in descriptionTree"
+            :key="node.id"
+            :node="node"
+            :selected-id="selected?.id ?? ''"
+            @select="activeId = $event"
+          />
         </div>
-      </div>
+        <div v-else class="tree-empty">
+          Nessun campo <code>description</code> testuale trovato nel file.
+        </div>
+        <button class="reset-button" @click="resetFile">Rimuovi file</button>
+      </aside>
 
-      <div v-if="error" class="message message-error"><strong>Attenzione</strong> {{ error }}</div>
-      <div v-if="notice" class="message message-success"><strong>✓</strong> {{ notice }}</div>
-
-      <div v-if="!data" class="empty-state">
-        <div class="empty-icon">↥</div>
-        <h2>Inizia importando un file</h2>
-        <p>Trascina mentalmente qui il tuo flusso di lavoro: seleziona un file .json dal computer per visualizzare tutte le descrizioni modificabili.</p>
-        <label class="button button-primary empty-upload">Scegli file JSON<input type="file" accept=".json,application/json" @change="loadFile" /></label>
-        <span class="privacy-note"><span>◈</span> Il file resta nel tuo browser. Nessun upload al server.</span>
-      </div>
-
-      <div v-else class="editor-layout">
-        <aside class="sidebar">
-          <div class="sidebar-heading">
-            <div><span class="section-kicker">CONTENUTO</span><h3>Descrizioni</h3></div>
-            <span class="count">{{ descriptions.length }}</span>
+      <section class="editor-panel">
+        <div class="editor-heading">
+          <div class="editor-title-group">
+            <span class="eyebrow">CAMPO SELEZIONATO</span>
+            <h2>{{ selected?.path ?? 'Nessuna description selezionata' }}</h2>
+            <p v-if="selected">Modifica il testo qui sotto. Il contenuto aggiornato verrà mantenuto nel JSON originale.</p>
           </div>
-          <div v-if="descriptions.length" class="description-list">
-            <button
-              v-for="(item, index) in descriptions"
-              :key="item.path"
-              class="description-item"
-              :class="{ active: selected?.path === item.path }"
-              @click="activePath = item.path"
-            >
-              <span class="item-number">{{ String(index + 1).padStart(2, '0') }}</span>
-              <span class="item-copy"><strong>{{ item.path.split('.').slice(-2).join(' / ') }}</strong><small>{{ item.path }}</small></span>
-              <span class="item-arrow">›</span>
+          <span v-if="selected" class="field-counter">DESCRIPTION {{ descriptions.findIndex(item => item.id === selected.id) + 1 }} / {{ descriptions.length }}</span>
+        </div>
+
+        <div v-if="selected" class="editor-surface">
+          <div class="word-toolbar" role="toolbar" aria-label="Formattazione Markdown">
+            <div class="toolbar-group">
+              <button type="button" title="Titolo 1" @mousedown.prevent @click="applyLinePrefix('# ', 'heading')">H1</button>
+              <button type="button" title="Titolo 2" @mousedown.prevent @click="applyLinePrefix('## ', 'heading')">H2</button>
+              <button type="button" title="Titolo 3" @mousedown.prevent @click="applyLinePrefix('### ', 'heading')">H3</button>
+            </div>
+            <span class="toolbar-divider"></span>
+            <div class="toolbar-group">
+              <button type="button" title="Grassetto" @mousedown.prevent @click="applyWrap('**')"><strong>B</strong></button>
+              <button type="button" title="Corsivo" @mousedown.prevent @click="applyWrap('*')"><em>I</em></button>
+              <button type="button" title="Barrato" @mousedown.prevent @click="applyWrap('~~')"><s>S</s></button>
+              <button type="button" title="Codice in linea" @mousedown.prevent @click="applyWrap('`')"><span class="mono-icon">&lt;/&gt;</span></button>
+            </div>
+            <span class="toolbar-divider"></span>
+            <div class="toolbar-group">
+              <button type="button" title="Elenco puntato" @mousedown.prevent @click="applyLinePrefix('- ', 'bullet')">• Lista</button>
+              <button type="button" title="Elenco numerato" @mousedown.prevent @click="applyLinePrefix('1. ', 'number')">1. Lista</button>
+              <button type="button" title="Citazione" @mousedown.prevent @click="applyLinePrefix('> ', 'quote')">❝</button>
+            </div>
+            <span class="toolbar-divider"></span>
+            <div class="toolbar-group">
+              <button type="button" title="Inserisci link" @mousedown.prevent @click="insertLink">↗ Link</button>
+              <button type="button" title="Blocco codice" @mousedown.prevent @click="insertCodeBlock">{ }</button>
+              <button type="button" title="Linea orizzontale" @mousedown.prevent @click="insertHorizontalRule">―</button>
+            </div>
+            <div class="toolbar-spacer"></div>
+            <button type="button" class="theme-button" @mousedown.prevent @click="darkEditor = !darkEditor">
+              {{ darkEditor ? 'Tema chiaro' : 'Tema scuro' }}
             </button>
           </div>
-          <div v-else class="no-descriptions">Non sono stati trovati campi <code>description</code> di tipo stringa.</div>
-          <button class="reset-button" @click="resetFile">← Rimuovi file</button>
-        </aside>
 
-        <section class="editor-panel">
-          <template v-if="selected">
-            <div class="panel-heading">
-              <div><span class="section-kicker">MARKDOWN EDITOR</span><h2>{{ selected.path }}</h2></div>
-              <span class="edit-badge"><span></span> Modificabile</span>
-            </div>
-            <div class="editor-toolbar"><span>✎ &nbsp; Markdown</span><button @click="darkEditor = !darkEditor">{{ darkEditor ? 'Tema chiaro' : 'Tema scuro' }}</button></div>
-            <CodeMirror
-              :model-value="selected.value"
-              :extensions="extensions"
-              :style="{ height: '190px' }"
-              class="markdown-editor"
-              @update:model-value="selected.update"
-            />
-            <div class="editor-footer"><span>Markdown supportato</span><span>{{ selected.value.length }} caratteri</span></div>
-            <div class="preview">
-              <div class="preview-heading"><span class="section-kicker">ANTEPRIMA SORGENTE</span><span>Testo Markdown</span></div>
-              <pre>{{ selected.value || 'La descrizione è vuota.' }}</pre>
-            </div>
-          </template>
-          <div v-else class="no-descriptions main-empty">Nessun campo description da modificare in questo file.</div>
-        </section>
-      </div>
+          <CodeMirror
+            :key="selected.id"
+            :model-value="selected.value"
+            :extensions="extensions"
+            :style="{ height: '64vh', minHeight: '520px' }"
+            class="markdown-editor"
+            @ready="handleEditorReady"
+            @update:model-value="handleEditorChange"
+          />
+
+          <div class="editor-status">
+            <span>MARKDOWN · MODIFICA DIRETTA</span>
+            <span>{{ selected.value.length }} caratteri · {{ selected.value.split('\n').length }} righe</span>
+          </div>
+          <details class="source-preview">
+            <summary>Visualizza il valore Markdown sorgente</summary>
+            <pre>{{ selected.value || 'La descrizione è vuota.' }}</pre>
+          </details>
+        </div>
+
+        <div v-else class="no-selection">
+          <span class="no-selection-mark">¶</span>
+          <h3>Nessuna descrizione da modificare</h3>
+          <p>Carica un JSON che contenga proprietà <code>description</code> testuali per iniziare.</p>
+        </div>
+      </section>
     </section>
 
-    <section v-if="data" class="json-details">
-      <div><span class="section-kicker">CONTROLLO DATI</span><h3>JSON completo</h3></div>
-      <details><summary>Visualizza anteprima del JSON aggiornato</summary><pre>{{ jsonPreview }}</pre></details>
+    <section v-if="hasLoaded" class="json-details">
+      <details>
+        <summary>Controlla il JSON completo aggiornato</summary>
+        <pre>{{ jsonPreview }}</pre>
+      </details>
     </section>
 
-    <footer><span>JSON DESCRIPTION MANAGER</span><span>Client-side · Vue 3</span></footer>
+    <footer>
+      <span>JSON DESCRIPTION MANAGER</span>
+      <span>LODESTAR · CLIENT-SIDE WORKSPACE</span>
+    </footer>
   </main>
 </template>
 
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
-:root{font-family:'DM Sans',sans-serif;color:#20251f;background:#f6f7f4;font-synthesis:none;text-rendering:optimizeLegibility}
-*{box-sizing:border-box}body{margin:0;min-width:320px}.app-shell{max-width:1160px;margin:0 auto;padding:0 36px}.topbar{height:76px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e6e9e2}.brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:#20251f;font:700 17px 'Space Grotesk',sans-serif;letter-spacing:-.7px}.brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#d9f36a;color:#303b18;font:600 14px 'DM Mono',monospace}.brand-light{font-weight:400;color:#778071}.topbar-note,.section-kicker,.eyebrow,footer{font:500 10px 'DM Mono',monospace;letter-spacing:1.2px;color:#818a7b}.intro{padding:60px 0 34px}.eyebrow{display:flex;align-items:center;gap:9px;color:#687b42}.eyebrow-dot{width:7px;height:7px;border-radius:50%;background:#a4cc35}.intro h1{font:600 clamp(38px,5vw,58px)/1.06 'Space Grotesk',sans-serif;letter-spacing:-2.7px;margin:18px 0 14px}.intro h1 span{color:#8a9680}.intro p{max-width:600px;color:#72796e;line-height:1.7;margin:0;font-size:14px}.intro code,.no-descriptions code{background:#edf1e8;padding:3px 6px;border-radius:5px;color:#52662e;font:12px 'DM Mono',monospace}.workspace{background:white;border:1px solid #e7eae3;border-radius:15px;box-shadow:0 12px 40px #34421a0a;overflow:hidden}.toolbar{min-height:77px;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #edf0ea;gap:16px}.file-status{display:flex;align-items:center;gap:12px}.status-icon{width:36px;height:36px;border-radius:9px;background:#f0f3eb;display:grid;place-items:center;color:#71834b;font-size:18px}.file-status strong,.file-status small{display:block}.file-status strong{font-size:12px}.file-status small{font-size:11px;color:#92988c;margin-top:3px}.toolbar-actions{display:flex;gap:9px}.button{border:0;border-radius:8px;padding:10px 14px;font:600 12px 'DM Sans',sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.button-primary{background:#28351f;color:white}.button-primary:hover{background:#3d512d}.button-primary:disabled{opacity:.4;cursor:not-allowed}.button-secondary{background:#f1f3ee;color:#384333}.upload-button input,.empty-upload input{display:none}.message{margin:14px 20px 0;padding:11px 14px;border-radius:8px;font-size:12px}.message-error{background:#fff0ed;color:#9e3e2d}.message-success{background:#eff7df;color:#526b28}.empty-state{text-align:center;padding:65px 24px 70px;max-width:510px;margin:auto}.empty-icon{margin:0 auto 20px;width:54px;height:54px;border:1px dashed #c8d1bc;border-radius:15px;display:grid;place-items:center;font-size:26px;color:#83965f;background:#f8faf5}.empty-state h2{font:600 21px 'Space Grotesk',sans-serif;margin:0 0 9px;letter-spacing:-.5px}.empty-state p{font-size:13px;line-height:1.7;color:#858b80;margin:0 auto 22px}.empty-upload{display:inline-flex}.privacy-note{display:flex;justify-content:center;align-items:center;gap:7px;margin-top:18px;font-size:10px;color:#949b8e}.privacy-note span{color:#7d9650}.editor-layout{display:grid;grid-template-columns:285px minmax(0,1fr);min-height:540px}.sidebar{border-right:1px solid #edf0ea;padding:21px 14px 14px;display:flex;flex-direction:column}.sidebar-heading{display:flex;justify-content:space-between;align-items:center;padding:0 8px 17px}.sidebar-heading h3,.json-details h3{font:600 17px 'Space Grotesk',sans-serif;margin:5px 0 0}.count{font:11px 'DM Mono',monospace;background:#eff3e8;padding:5px 8px;border-radius:6px;color:#657b3e}.description-list{display:flex;flex-direction:column;gap:4px}.description-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 8px;border:1px solid transparent;background:transparent;border-radius:8px;cursor:pointer;color:#333b30}.description-item:hover{background:#f7f8f5}.description-item.active{background:#f2f6e9;border-color:#e6edda}.item-number{font:10px 'DM Mono',monospace;color:#98a18e}.item-copy{min-width:0;flex:1}.item-copy strong,.item-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item-copy strong{font-size:11px;font-weight:600}.item-copy small{font:9px 'DM Mono',monospace;color:#969d91;margin-top:4px}.item-arrow{font-size:17px;color:#a6af9b}.reset-button{margin-top:auto;border:0;border-top:1px solid #edf0ea;background:transparent;text-align:left;padding:17px 8px 3px;color:#828a7b;font-size:11px;cursor:pointer}.editor-panel{padding:22px 24px 24px;min-width:0}.panel-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:20px}.panel-heading h2{font:500 13px 'DM Mono',monospace;margin:7px 0 0;overflow-wrap:anywhere;color:#444d3f}.edit-badge{font-size:10px;color:#73834e;white-space:nowrap}.edit-badge span{display:inline-block;width:6px;height:6px;background:#9cbe4c;border-radius:50%;margin-right:5px}.editor-toolbar{height:35px;background:#f5f6f3;border:1px solid #e8ebe4;border-bottom:0;border-radius:8px 8px 0 0;display:flex;justify-content:space-between;align-items:center;padding:0 11px;font:10px 'DM Mono',monospace;color:#707a68}.editor-toolbar button{border:0;background:transparent;color:#73834e;font-size:10px;cursor:pointer}.markdown-editor{border:1px solid #e8ebe4;border-radius:0 0 8px 8px;overflow:hidden}.markdown-editor .cm-editor{font:12px/1.7 'DM Mono',monospace;min-height:190px}.markdown-editor .cm-scroller{min-height:190px}.editor-footer{display:flex;justify-content:space-between;margin-top:8px;color:#9ba194;font:9px 'DM Mono',monospace}.preview{margin-top:24px;border:1px solid #edf0ea;border-radius:8px;overflow:hidden}.preview-heading{display:flex;justify-content:space-between;padding:11px 13px;background:#fafbf9;border-bottom:1px solid #edf0ea}.preview-heading>span:last-child{font-size:10px;color:#a0a597}.preview pre,.json-details pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;margin:0;color:#626c5b;font:11px/1.7 'DM Mono',monospace;max-height:180px;overflow:auto}.no-descriptions{padding:20px;color:#8a9185;font-size:12px;line-height:1.6}.main-empty{display:grid;place-items:center;min-height:300px;text-align:center}.json-details{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:23px 4px 28px}.json-details h3{font-size:15px}.json-details details{max-width:650px;flex:1;font-size:11px;color:#697361}.json-details summary{cursor:pointer;text-align:right;padding:8px 0}.json-details pre{background:#fff;border:1px solid #e7eae3;border-radius:8px;max-height:260px}footer{border-top:1px solid #e6e9e2;padding:19px 0 26px;display:flex;justify-content:space-between;font-size:9px}
-@media(max-width:720px){.app-shell{padding:0 17px}.intro{padding:43px 0 27px}.intro h1{letter-spacing:-1.8px}.topbar-note{font-size:8px}.toolbar{align-items:flex-start;flex-direction:column}.toolbar-actions{width:100%}.toolbar-actions>*{flex:1;justify-content:center}.editor-layout{grid-template-columns:1fr}.sidebar{border-right:0;border-bottom:1px solid #edf0ea;max-height:230px}.description-list{overflow:auto}.reset-button{margin-top:12px}.editor-panel{padding:20px 14px}.json-details{flex-direction:column}.json-details details{width:100%;max-width:none}.json-details summary{text-align:left}}
+:root {
+  --ls-anthracite: #3c3c3b;
+  --ls-midnight: #01468a;
+  --ls-glaucous: #6284bb;
+  --ls-frost: #f2f2f2;
+  --ls-gunmetal: #2a3142;
+  --ls-pink: #ff168e;
+  --ls-white: #ffffff;
+  font-family: "Futura PT", Aptos, Arial, sans-serif;
+  color: var(--ls-anthracite);
+  background: var(--ls-frost);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: var(--ls-frost); }
+button, input { font: inherit; }
+.app-shell { width: min(100% - 64px, 1600px); margin: 0 auto; }
+.topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #d9dce1; position: relative; }
+.topbar::after { content: ""; height: 2px; width: 84px; border-radius: 2px; background: var(--ls-pink); position: absolute; bottom: -1px; left: 0; }
+.brand-lockup { display: flex; align-items: center; gap: 13px; }
+.brand-accent { width: 4px; height: 32px; border-radius: 3px; background: var(--ls-pink); }
+.brand-name { font-size: 15px; line-height: 1.1; font-weight: 600; letter-spacing: .075em; color: var(--ls-gunmetal); }
+.brand-caption { color: #788190; margin-top: 5px; font-size: 9px; }
+.brand-caption,.topbar-note,.eyebrow,.file-meta-label,.field-counter,.editor-status,footer { font-family: Aptos, Arial, sans-serif; font-size: 10px; letter-spacing: .105em; font-weight: 600; }
+.topbar-note { color: #8a909a; }
+.page-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 28px 0 24px; }
+.eyebrow { color: var(--ls-midnight); font-size: 10px; }
+.page-heading h1 { margin: 5px 0 4px; font-size: clamp(26px,3vw,34px); line-height: 1.1; font-weight: 600; letter-spacing: -.025em; color: var(--ls-anthracite); }
+.page-heading p { margin: 0; color: #69717e; font-size: 14px; }
+.page-actions { display: flex; align-items: end; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+.file-meta { display: flex; flex-direction: column; min-width: 150px; max-width: 210px; padding: 0 10px 3px 0; }
+.file-meta-label { color: #8a909a; font-size: 9px; margin-bottom: 4px; }
+.file-meta strong { color: var(--ls-gunmetal); font-size: 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 15px; border-radius: 5px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; white-space: nowrap; }
+.button-primary { background: var(--ls-midnight); color: var(--ls-white); }
+.button-primary:hover { background: #00396f; }
+.button-primary:disabled { opacity: .4; cursor: not-allowed; }
+.button-secondary { background: var(--ls-white); color: var(--ls-midnight); border-color: #cbd4df; }
+.button-secondary:hover { border-color: var(--ls-glaucous); background: #f8faff; }
+.button input,.empty-upload input { display: none; }
+.message { padding: 11px 14px; margin: 0 0 14px; border-radius: 5px; font-size: 13px; }
+.message-error { background: #fff0f5; color: #8d174e; border-left: 3px solid var(--ls-pink); }
+.message-success { background: #eaf1fa; color: var(--ls-midnight); border-left: 3px solid var(--ls-glaucous); }
+.workspace-grid { display: grid; grid-template-columns: minmax(255px, 300px) minmax(0,1fr); align-items: stretch; min-height: 690px; background: var(--ls-white); border: 1px solid #dfe2e7; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 26px rgb(42 49 66 / 5%); }
+.tree-panel { min-width: 0; background: #f9f9f9; border-right: 1px solid #e0e3e8; display: flex; flex-direction: column; padding: 22px 15px 15px; }
+.tree-panel-heading { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.tree-panel-heading h2 { font-size: 19px; line-height: 1.2; margin: 4px 0 0; color: var(--ls-anthracite); font-weight: 600; }
+.tree-total { background: #e6edf7; color: var(--ls-midnight); min-width: 28px; text-align: center; border-radius: 4px; padding: 4px 7px; font-size: 11px; font-weight: 600; }
+.tree-help { margin: 12px 4px 18px; font-size: 12px; line-height: 1.5; color: #747d8a; }
+.tree-scroll { min-height: 0; overflow: auto; flex: 1; padding-right: 4px; }
+.tree-empty { padding: 14px 5px; font-size: 12px; line-height: 1.5; color: #777f8b; }
+.tree-empty code,.no-selection code,.empty-state code { color: var(--ls-midnight); background: #e8edf5; border-radius: 3px; padding: 2px 4px; font-size: .92em; }
+.reset-button { border: 0; border-top: 1px solid #e0e3e8; background: transparent; padding: 15px 4px 0; margin-top: 16px; text-align: left; color: var(--ls-midnight); font-size: 12px; font-weight: 600; cursor: pointer; }
+.reset-button:hover { color: var(--ls-pink); }
+.editor-panel { padding: 22px 24px 18px; min-width: 0; display: flex; flex-direction: column; }
+.editor-heading { display: flex; align-items: start; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
+.editor-title-group { min-width: 0; }
+.editor-heading h2 { margin: 5px 0 4px; font-size: 17px; font-weight: 600; color: var(--ls-gunmetal); overflow-wrap: anywhere; }
+.editor-heading p { font-size: 12px; color: #7a828e; margin: 0; }
+.field-counter { color: var(--ls-midnight); background: #edf2f9; border-radius: 4px; padding: 7px 9px; white-space: nowrap; font-size: 9px; }
+.editor-surface { border: 1px solid #d9dee6; border-radius: 7px; overflow: hidden; background: var(--ls-white); }
+.word-toolbar { min-height: 48px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 10px; background: #f4f5f7; border-bottom: 1px solid #dfe3e9; }
+.toolbar-group { display: inline-flex; align-items: center; gap: 3px; }
+.toolbar-group button,.theme-button { height: 30px; min-width: 31px; border: 1px solid transparent; border-radius: 4px; padding: 0 8px; color: var(--ls-gunmetal); background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; }
+.toolbar-group button:hover,.theme-button:hover { background: var(--ls-white); border-color: #ccd5e1; color: var(--ls-midnight); }
+.toolbar-group button:focus-visible,.theme-button:focus-visible,.button:focus-visible { outline: 2px solid var(--ls-glaucous); outline-offset: 2px; }
+.mono-icon { font-family: Consolas, monospace; font-size: 10px; }
+.toolbar-divider { width: 1px; height: 23px; background: #d3d8e0; }
+.toolbar-spacer { flex: 1; }
+.theme-button { border-color: #d5dbe4; background: white; color: var(--ls-midnight); font-size: 11px; }
+.markdown-editor { width: 100%; text-align: left; }
+.markdown-editor .cm-editor { height: 100%; color: var(--ls-anthracite); background: white; font-family: Aptos, Arial, sans-serif; font-size: 15px; line-height: 1.7; }
+.markdown-editor .cm-scroller { overflow: auto; }
+.markdown-editor .cm-content { padding: 24px 25px; caret-color: var(--ls-midnight); }
+.markdown-editor .cm-gutters { background: #f8f9fa; color: #8a93a0; border-right: 1px solid #e4e7ec; }
+.markdown-editor .cm-activeLineGutter,.markdown-editor .cm-activeLine { background: #f2f5fa; }
+.markdown-editor .cm-cursor { border-left-color: var(--ls-pink); }
+.markdown-editor .cm-selectionBackground { background: #dce8f8 !important; }
+.editor-status { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; color: #858d99; font-size: 9px; }
+.source-preview { border-top: 1px solid #e7e9ed; padding: 0 12px; }
+.source-preview summary { padding: 11px 0; color: var(--ls-midnight); cursor: pointer; font-size: 11px; font-weight: 600; }
+.source-preview pre,.json-details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; padding: 12px; margin: 0 0 12px; background: #f7f8fa; border-radius: 4px; color: var(--ls-gunmetal); font: 12px/1.6 Consolas, monospace; }
+.no-selection { flex: 1; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; background: #fafbfc; border: 1px dashed #cbd2dc; border-radius: 7px; }
+.no-selection-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #eaf0f8; color: var(--ls-midnight); font-size: 24px; margin-bottom: 12px; }
+.no-selection h3 { margin: 0 0 5px; font-size: 17px; color: var(--ls-gunmetal); }
+.no-selection p { max-width: 360px; color: #747d8a; font-size: 12px; line-height: 1.5; }
+.json-details { margin: 13px 0 0; }
+.json-details summary { text-align: right; cursor: pointer; padding: 8px 2px; color: var(--ls-midnight); font-size: 11px; font-weight: 600; }
+.json-details pre { background: white; border: 1px solid #dfe2e7; max-height: 300px; }
+.empty-state { min-height: 420px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 45px 20px; background: white; border: 1px solid #dfe2e7; border-radius: 8px; }
+.empty-symbol { color: var(--ls-midnight); font: 600 25px Consolas, monospace; border: 1px solid #d5dce6; border-radius: 8px; padding: 13px 18px; margin-bottom: 18px; position: relative; }
+.empty-symbol::after { content: ""; position: absolute; width: 28px; height: 3px; border-radius: 3px; background: var(--ls-pink); left: calc(50% - 14px); bottom: -2px; }
+.empty-state h2 { margin: 7px 0; color: var(--ls-gunmetal); font-size: 23px; }
+.empty-state p { max-width: 520px; color: #707987; font-size: 13px; line-height: 1.65; }
+.empty-upload { margin-top: 12px; }
+.privacy-note { margin-top: 17px; color: #8a929d; font-size: 11px; }
+footer { display: flex; justify-content: space-between; padding: 18px 0 22px; color: #89909b; font-size: 9px; }
+@media (max-width: 900px) {
+  .app-shell { width: min(100% - 36px, 1600px); }
+  .page-heading { align-items: flex-start; flex-direction: column; }
+  .page-actions { width: 100%; justify-content: flex-start; }
+  .workspace-grid { grid-template-columns: 250px minmax(0,1fr); }
+  .editor-panel { padding: 18px 15px; }
+  .word-toolbar { gap: 5px; }
+}
+@media (max-width: 680px) {
+  .app-shell { width: min(100% - 24px, 1600px); }
+  .topbar { height: 62px; }
+  .brand-name { font-size: 12px; }
+  .topbar-note { font-size: 8px; }
+  .page-heading { padding: 22px 0 18px; }
+  .page-actions { align-items: stretch; }
+  .file-meta { width: 100%; max-width: none; }
+  .page-actions .button { flex: 1; }
+  .workspace-grid { grid-template-columns: 1fr; }
+  .tree-panel { border-right: 0; border-bottom: 1px solid #e0e3e8; max-height: 290px; }
+  .editor-panel { padding: 17px 11px; }
+  .editor-heading { flex-direction: column; }
+  .word-toolbar { align-items: flex-start; }
+  .toolbar-spacer { display: none; }
+  .markdown-editor .cm-content { padding: 18px 13px; }
+  .editor-status { font-size: 8px; }
+  footer { gap: 12px; font-size: 8px; }
+}
 </style>
