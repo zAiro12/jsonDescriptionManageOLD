@@ -1,0 +1,1 @@
+Second trigger to start extension release pipeline after workflow setup.
