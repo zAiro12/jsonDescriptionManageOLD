@@ -335,7 +335,6 @@ function resetFile() {
             :key="selected.id"
             :model-value="selected.value"
             :extensions="extensions"
-            :style="{ height: '64vh', minHeight: '520px' }"
             class="markdown-editor"
             @ready="handleEditorReady"
             @update:model-value="handleEditorChange"
@@ -499,4 +498,213 @@ footer { display: flex; justify-content: space-between; padding: 18px 0 22px; co
   .editor-status { font-size: 8px; }
   footer { gap: 12px; font-size: 8px; }
 }
+
+
+/* Fixed viewport workspace: only the tree and editor content scroll. */
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+body { overflow: hidden; }
+#app { min-height: 0; }
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.topbar {
+  flex: 0 0 62px;
+  min-height: 62px;
+}
+.page-heading {
+  flex: 0 0 auto;
+  padding: 14px 0 13px;
+  align-items: center;
+}
+.page-heading h1 { font-size: clamp(23px, 2.4vw, 30px); }
+.page-heading p { font-size: 12px; }
+.page-actions { flex-wrap: nowrap; }
+.workspace-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  overflow: hidden;
+}
+.tree-panel, .editor-panel { min-height: 0; overflow: hidden; }
+.tree-panel { padding-top: 16px; padding-bottom: 12px; }
+.tree-help { margin-bottom: 12px; }
+.tree-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.editor-panel {
+  display: flex;
+  flex-direction: column;
+  padding-top: 16px;
+  padding-bottom: 12px;
+}
+.editor-heading { flex: 0 0 auto; margin-bottom: 12px; }
+.editor-surface {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.word-toolbar { flex: 0 0 auto; }
+.markdown-editor {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important;
+  overflow: hidden;
+}
+.markdown-editor .cm-editor {
+  height: 100%;
+  min-height: 0;
+}
+.markdown-editor .cm-scroller {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.editor-status { flex: 0 0 auto; }
+.source-preview { flex: 0 0 auto; }
+.no-selection { min-height: 0; flex: 1 1 0; }
+.json-details {
+  position: relative;
+  flex: 0 0 29px;
+  min-height: 29px;
+  margin: 0;
+  padding: 0;
+  z-index: 5;
+}
+.json-details summary {
+  padding: 7px 2px 5px;
+  line-height: 16px;
+}
+.json-details pre {
+  position: fixed;
+  right: 32px;
+  bottom: 58px;
+  width: min(620px, calc(100vw - 64px));
+  max-height: min(48vh, 360px);
+  z-index: 30;
+  box-shadow: 0 12px 36px rgb(42 49 66 / 18%);
+}
+footer {
+  flex: 0 0 29px;
+  min-height: 29px;
+  padding: 7px 0 6px;
+}
+.message {
+  position: fixed;
+  z-index: 60;
+  top: 76px;
+  right: 24px;
+  max-width: min(460px, calc(100vw - 48px));
+  margin: 0;
+  box-shadow: 0 8px 26px rgb(42 49 66 / 12%);
+}
+.empty-state {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 900px) {
+  .app-shell { width: min(100% - 36px, 1600px); }
+  .page-heading {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+  }
+  .page-actions {
+    width: auto;
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+  .workspace-grid { grid-template-columns: 230px minmax(0,1fr); }
+  .editor-panel { padding: 14px 12px 10px; }
+  .word-toolbar { gap: 4px; padding: 6px; }
+}
+
+@media (max-width: 680px) {
+  .app-shell { width: calc(100% - 20px); }
+  .topbar { flex-basis: 54px; min-height: 54px; }
+  .brand-name { font-size: 11px; }
+  .brand-caption { font-size: 8px; }
+  .page-heading {
+    flex: 0 0 auto;
+    padding: 9px 0;
+    gap: 7px;
+  }
+  .page-heading > div:first-child { min-width: 0; }
+  .page-heading h1 { font-size: 20px; margin: 2px 0; }
+  .page-heading p { display: none; }
+  .page-heading .eyebrow { font-size: 8px; }
+  .page-actions { gap: 5px; }
+  .file-meta { display: none; }
+  .page-actions .button {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 10px;
+    flex: 0 1 auto;
+  }
+  .workspace-grid {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(112px, 25%) minmax(0,1fr);
+    gap: 0;
+  }
+  .tree-panel {
+    max-height: none;
+    padding: 9px 10px 8px;
+    border-right: 0;
+    border-bottom: 1px solid #e0e3e8;
+  }
+  .tree-panel-heading h2 { font-size: 15px; }
+  .tree-help { display: none; }
+  .tree-scroll { margin-top: 5px; }
+  .reset-button { display: none; }
+  .editor-panel { padding: 9px 7px 7px; }
+  .editor-heading { margin-bottom: 7px; gap: 5px; }
+  .editor-heading h2 { font-size: 12px; margin: 2px 0; }
+  .editor-heading p { display: none; }
+  .field-counter { padding: 5px 6px; font-size: 8px; }
+  .word-toolbar { gap: 2px; padding: 4px; }
+  .toolbar-group { gap: 1px; }
+  .toolbar-group button, .theme-button {
+    height: 26px;
+    min-width: 25px;
+    padding: 0 5px;
+    font-size: 10px;
+  }
+  .toolbar-divider { height: 18px; }
+  .toolbar-spacer { display: none; }
+  .theme-button { margin-left: auto; }
+  .markdown-editor .cm-content { padding: 12px 9px; }
+  .editor-status { padding: 5px 7px; font-size: 7px; }
+  .source-preview summary { padding: 7px 0; font-size: 10px; }
+  .json-details { flex-basis: 25px; min-height: 25px; }
+  .json-details summary { font-size: 9px; padding: 5px 1px; }
+  .json-details pre {
+    right: 4px;
+    bottom: 52px;
+    width: calc(100vw - 28px);
+  }
+  footer { flex-basis: 25px; min-height: 25px; padding: 5px 0; font-size: 7px; }
+  .message { top: 58px; right: 10px; max-width: calc(100vw - 20px); }
+  .empty-state { padding: 12px; }
+  .empty-state p { font-size: 11px; margin: 5px auto; }
+}
+
 </style>
