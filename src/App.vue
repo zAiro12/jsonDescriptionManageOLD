@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue'
 import { EditorView } from '@codemirror/view'
 import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
@@ -227,6 +227,7 @@ function setAtPath(root: JsonValue, path: string[], value: string) {
   if (last === undefined) return
   if (Array.isArray(current)) current[Number(last)] = value
   else if (isRecord(current)) current[last] = value
+  triggerRef(data)
 }
 
 function buildDescriptionTree(root: JsonValue): { nodes: DescriptionTreeItem[]; entries: DescriptionEntry[] } {
