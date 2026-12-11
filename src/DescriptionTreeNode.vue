@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 export type DescriptionTreeItem = {
   id: string
@@ -10,10 +10,27 @@ export type DescriptionTreeItem = {
   children?: DescriptionTreeItem[]
 }
 
-defineProps<{ node: DescriptionTreeItem; selectedId: string }>()
+const props = defineProps<{ node: DescriptionTreeItem; selectedId: string }>()
 defineEmits<{ select: [id: string] }>()
 
-const expanded = ref(true)
+const EXPANDED_PREFIX = 'jsonDescriptionManager.tree.'
+function readExpandedState(id: string): boolean {
+  try {
+    const saved = window.localStorage.getItem(EXPANDED_PREFIX + id)
+    return saved === null ? true : saved === 'true'
+  } catch {
+    return true
+  }
+}
+const expanded = ref(readExpandedState(props.node.id))
+
+watch(expanded, (value) => {
+  try {
+    window.localStorage.setItem(EXPANDED_PREFIX + props.node.id, String(value))
+  } catch {
+    // Tree expansion is a convenience preference; ignore storage quota errors.
+  }
+})
 </script>
 
 <template>
@@ -57,23 +74,23 @@ const expanded = ref(true)
 <style scoped>
 .tree-node { min-width: 0; }
 .tree-branch,.tree-description { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 4px; text-align: left; cursor: pointer; }
-.tree-branch { min-height: 34px; padding: 5px 7px; background: transparent; color: #2a3142; }
-.tree-branch:hover { background: #edf1f6; }
-.tree-chevron { width: 12px; color: #7d8794; font-size: 13px; transition: transform .12s ease; }
+.tree-branch { min-height: 34px; padding: 5px 7px; background: transparent; color: var(--tree-text, #2a3142); }
+.tree-branch:hover { background: var(--tree-hover, #edf1f6); }
+.tree-chevron { width: 12px; color: var(--tree-muted, #7d8794); font-size: 13px; transition: transform .12s ease; }
 .tree-chevron.collapsed { transform: rotate(-90deg); }
-.tree-folder { color: #6284bb; font-size: 12px; }
+.tree-folder { color: var(--ls-glaucous, #6284bb); font-size: 12px; }
 .tree-branch-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
-.tree-count { background: #e9edf3; border-radius: 3px; padding: 2px 5px; color: #687485; font: 10px Aptos, Arial, sans-serif; }
+.tree-count { background: var(--tree-count-bg, #e9edf3); border-radius: 3px; padding: 2px 5px; color: var(--tree-count-text, #687485); font: 10px Aptos, Arial, sans-serif; }
 .tree-children { margin-left: 11px; padding-left: 9px; border-left: 1px solid #d9dee6; }
-.tree-description { min-height: 42px; margin: 2px 0; padding: 5px 7px; background: transparent; color: #3c3c3b; position: relative; }
-.tree-description:hover { background: #edf2f8; }
-.tree-description.active { background: #e8eef7; border-color: #d6e0ef; }
+.tree-description { min-height: 42px; margin: 2px 0; padding: 5px 7px; background: transparent; color: var(--tree-text, #3c3c3b); position: relative; }
+.tree-description:hover { background: var(--tree-hover, #edf2f8); }
+.tree-description.active { background: var(--tree-active-bg, #e8eef7); border-color: var(--tree-active-border, #d6e0ef); }
 .tree-description.active::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 3px; background: #ff168e; border-radius: 2px; }
-.tree-leaf-icon { color: #01468a; font-size: 16px; width: 14px; text-align: center; }
+.tree-leaf-icon { color: var(--ls-midnight, #01468a); font-size: 16px; width: 14px; text-align: center; }
 .tree-leaf-copy { flex: 1; min-width: 0; }
 .tree-leaf-copy strong,.tree-leaf-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-leaf-copy strong { font-size: 11px; font-weight: 600; }
-.tree-leaf-copy small { margin-top: 2px; color: #7d8794; font: 9px Aptos, Arial, sans-serif; }
+.tree-leaf-copy small { margin-top: 2px; color: var(--tree-muted, #7d8794); font: 9px Aptos, Arial, sans-serif; }
 .tree-active-indicator { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
-.tree-description.active .tree-active-indicator { background: #01468a; }
+.tree-description.active .tree-active-indicator { background: var(--ls-frost, #01468a); }
 </style>
