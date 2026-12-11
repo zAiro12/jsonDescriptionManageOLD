@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { EditorView } from '@codemirror/view'
 import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
@@ -43,28 +43,33 @@ const isVsCode = vscode !== null
 let saveTimer: number | undefined
 let noticeTimer: number | undefined
 let resizeStart: { x: number; width: number } | null = null
+let applyingHostDocument = false
 
 function sendDocumentToHost() {
   if (!vscode || !hasLoaded.value) return
   const serialized = JSON.stringify(data.value, null, 2)
-  if (typeof serialized === 'string') vscode.postMessage({ type: 'edit', text: serialized + '\\n' })
+  if (typeof serialized === 'string') vscode.postMessage({ type: 'edit', text: serialized + '\n' })
 }
 
-function handleHostMessage(event: MessageEvent) {
+async function handleHostMessage(event: MessageEvent) {
   const message = event.data as { type?: string; text?: string; fileName?: string }
   if (message.type !== 'document' || typeof message.text !== 'string') return
   try {
     const parsed: unknown = JSON.parse(message.text)
-    const current = hasLoaded.value ? JSON.stringify(data.value, null, 2) + '\\n' : ''
-    if (current !== message.text) {
+    const sameData = hasLoaded.value && JSON.stringify(data.value) === JSON.stringify(parsed)
+    if (!sameData) {
+      applyingHostDocument = true
       data.value = parsed as JsonValue
       hasLoaded.value = true
       activeId.value = ''
       editorView.value = null
+      await nextTick()
+      applyingHostDocument = false
     }
     fileName.value = message.fileName ?? 'JSON'
     error.value = ''
   } catch (err) {
+    applyingHostDocument = false
     error.value = err instanceof Error ? err.message : 'Il documento JSON non è valido.'
   }
 }
@@ -111,10 +116,7 @@ function persistWorkspace() {
 }
 
 function scheduleWorkspaceSave() {
-  if (isVsCode) {
-    sendDocumentToHost()
-    return
-  }
+  if (isVsCode) return
   localSaveStatus.value = 'saving'
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(persistWorkspace, 350)
@@ -137,10 +139,18 @@ watch(theme, (value) => {
 })
 
 watch(
-  [data, hasLoaded, fileName, activeId, theme, sidebarWidth],
-  scheduleWorkspaceSave,
+  [data, hasLoaded],
+  () => {
+    if (isVsCode) {
+      if (!applyingHostDocument) sendDocumentToHost()
+    } else {
+      scheduleWorkspaceSave()
+    }
+  },
   { deep: true, flush: 'post' },
 )
+
+watch([fileName, activeId, theme, sidebarWidth], scheduleWorkspaceSave, { flush: 'post' })
 
 if (isVsCode) {
   window.addEventListener('message', handleHostMessage)
