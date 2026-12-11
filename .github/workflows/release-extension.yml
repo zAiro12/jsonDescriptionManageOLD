@@ -2,14 +2,9 @@ name: Package VS Code Extension
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag to package (for example v0.1.0)
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -18,32 +13,12 @@ jobs:
   package-and-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve release ref
-        id: release
-        shell: bash
-        run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-            echo "ref=refs/tags/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "ref=${GITHUB_REF}" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Download source archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p source
-          curl --fail --silent --show-error --location \
-            --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${{ steps.release.outputs.ref }}" \
-            | tar -xz --strip-components=1 -C source
-          cp -a source/. .
+      - name: Checkout source
+        uses: actions/checkout@v4
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.22.2
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -51,11 +26,11 @@ jobs:
         run: npm run build:all
       - name: Package VSIX
         run: npx --yes @vscode/vsce package --out json-description-manager.vsix
-      - name: Create or update GitHub Release
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ steps.release.outputs.tag }}"
+          tag="v$(node -p "require('./package.json').version")"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" json-description-manager.vsix --clobber
           else
