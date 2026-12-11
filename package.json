@@ -1,6 +1,6 @@
 {
-  "name": "vue-project",
-  "version": "0.0.0",
+  "name": "json-description-manager",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,10 @@
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/",
+    "build:extension": "node scripts/build-extension.mjs",
+    "build:all": "npm run build && npm run build:extension",
+    "package:extension": "npm run build:all && vsce package"
   },
   "dependencies": {
     "pinia": "^4.1.0",
@@ -44,10 +47,13 @@
     "vite": "^8.4.2",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vue-eslint-parser": "^10.5.1",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.1",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.0"
   },
   "engines": {
-    "node": "^22.18.0 || >=24.12.0"
+    "node": "^22.18.0 || >=24.12.0",
+    "vscode": "^1.90.0"
   },
   "overrides": {
     "vue": "rc",
@@ -63,5 +69,29 @@
     "@vue/server-renderer": "rc",
     "@vue/shared": "rc",
     "@vue/compat": "rc"
+  },
+  "displayName": "JSON Description Manager",
+  "description": "Edita le proprietà description dei file JSON con Markdown.",
+  "publisher": "zairo12",
+  "main": "./dist-extension/extension.js",
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCustomEditor:jsonDescriptionManager.editor"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "jsonDescriptionManager.editor",
+        "displayName": "JSON Description Manager",
+        "selector": [
+          {
+            "filenamePattern": "*.json"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
   }
 }
