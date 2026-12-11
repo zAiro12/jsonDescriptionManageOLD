@@ -235,7 +235,6 @@ const treeState = computed(() => hasLoaded.value
 const descriptionTree = computed(() => treeState.value.nodes)
 const descriptions = computed(() => treeState.value.entries)
 const selected = computed(() => descriptions.value.find((item) => item.id === activeId.value) ?? descriptions.value[0])
-const jsonPreview = computed(() => hasLoaded.value ? JSON.stringify(data.value, null, 2) : '')
 
 async function loadFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -522,13 +521,6 @@ function resetFile() {
       </section>
     </section>
 
-    <section v-if="hasLoaded" class="json-details">
-      <details>
-        <summary>Controlla il JSON completo aggiornato</summary>
-        <pre>{{ jsonPreview }}</pre>
-      </details>
-    </section>
-
     <footer>
       <span>JSON DESCRIPTION MANAGER</span>
       <span>LODESTAR · CLIENT-SIDE WORKSPACE</span>
@@ -619,14 +611,11 @@ button, input { font: inherit; }
 .editor-status { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; color: #858d99; font-size: 9px; }
 .source-preview { border-top: 1px solid #e7e9ed; padding: 0 12px; }
 .source-preview summary { padding: 11px 0; color: var(--ls-midnight); cursor: pointer; font-size: 11px; font-weight: 600; }
-.source-preview pre,.json-details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; padding: 12px; margin: 0 0 12px; background: #f7f8fa; border-radius: 4px; color: var(--ls-gunmetal); font: 12px/1.6 Consolas, monospace; }
+.source-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; padding: 12px; margin: 0 0 12px; background: #f7f8fa; border-radius: 4px; color: var(--ls-gunmetal); font: 12px/1.6 Consolas, monospace; }
 .no-selection { flex: 1; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; background: #fafbfc; border: 1px dashed #cbd2dc; border-radius: 7px; }
 .no-selection-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #eaf0f8; color: var(--ls-midnight); font-size: 24px; margin-bottom: 12px; }
 .no-selection h3 { margin: 0 0 5px; font-size: 17px; color: var(--ls-gunmetal); }
 .no-selection p { max-width: 360px; color: #747d8a; font-size: 12px; line-height: 1.5; }
-.json-details { margin: 13px 0 0; }
-.json-details summary { text-align: right; cursor: pointer; padding: 8px 2px; color: var(--ls-midnight); font-size: 11px; font-weight: 600; }
-.json-details pre { background: white; border: 1px solid #dfe2e7; max-height: 300px; }
 .empty-state { min-height: 420px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 45px 20px; background: white; border: 1px solid #dfe2e7; border-radius: 8px; }
 .empty-symbol { color: var(--ls-midnight); font: 600 25px Consolas, monospace; border: 1px solid #d5dce6; border-radius: 8px; padding: 13px 18px; margin-bottom: 18px; position: relative; }
 .empty-symbol::after { content: ""; position: absolute; width: 28px; height: 3px; border-radius: 3px; background: var(--ls-pink); left: calc(50% - 14px); bottom: -2px; }
@@ -743,27 +732,6 @@ body { overflow: hidden; }
 .editor-status { flex: 0 0 auto; }
 .source-preview { flex: 0 0 auto; }
 .no-selection { min-height: 0; flex: 1 1 0; }
-.json-details {
-  position: relative;
-  flex: 0 0 29px;
-  min-height: 29px;
-  margin: 0;
-  padding: 0;
-  z-index: 5;
-}
-.json-details summary {
-  padding: 7px 2px 5px;
-  line-height: 16px;
-}
-.json-details pre {
-  position: fixed;
-  right: 32px;
-  bottom: 58px;
-  width: min(620px, calc(100vw - 64px));
-  max-height: min(48vh, 360px);
-  z-index: 30;
-  box-shadow: 0 12px 36px rgb(42 49 66 / 18%);
-}
 footer {
   flex: 0 0 29px;
   min-height: 29px;
@@ -858,13 +826,6 @@ footer {
   .markdown-editor .cm-content { padding: 12px 9px; }
   .editor-status { padding: 5px 7px; font-size: 7px; }
   .source-preview summary { padding: 7px 0; font-size: 10px; }
-  .json-details { flex-basis: 25px; min-height: 25px; }
-  .json-details summary { font-size: 9px; padding: 5px 1px; }
-  .json-details pre {
-    right: 4px;
-    bottom: 52px;
-    width: calc(100vw - 28px);
-  }
   footer { flex-basis: 25px; min-height: 25px; padding: 5px 0; font-size: 7px; }
   .message { top: 58px; right: 10px; max-width: calc(100vw - 20px); }
   .empty-state { padding: 12px; }
@@ -1036,27 +997,6 @@ body { overflow: hidden; }
   overflow: auto;
 }
 .no-selection { min-height: 0; flex: 1 1 0; }
-.json-details {
-  position: relative;
-  flex: 0 0 24px;
-  min-height: 24px;
-  margin: 0;
-  padding: 0;
-  z-index: 5;
-}
-.json-details summary {
-  padding: 4px 2px;
-  line-height: 16px;
-}
-.json-details pre {
-  position: fixed;
-  right: 24px;
-  bottom: 48px;
-  width: min(620px, calc(100vw - 48px));
-  max-height: min(48vh, 360px);
-  z-index: 30;
-  box-shadow: 0 12px 36px rgb(42 49 66 / 18%);
-}
 footer {
   flex: 0 0 24px;
   min-height: 24px;
@@ -1155,12 +1095,7 @@ body { background: var(--app-background, #f2f2f2); }
 .theme-dark .markdown-editor .cm-activeLine { background: #3c3c3b; }
 .theme-dark .markdown-editor .cm-cursor { border-left-color: #ff168e; }
 .theme-dark .editor-status { color: #d4d7df; }
-.theme-dark .source-preview { border-top-color: #6284bb; }
-.theme-dark .source-preview summary,
-.theme-dark .json-details summary { color: #f2f2f2; }
-.theme-dark .source-preview pre,
-.theme-dark .json-details pre { color: #f2f2f2; background: #3c3c3b; border: 1px solid #6284bb; }
-.theme-dark .json-details pre { box-shadow: 0 12px 36px rgb(0 0 0 / 35%); }
+.theme-dark .source-preview { border-top-color: #6284bb; }.theme-dark .source-preview summary { color: #f2f2f2; }.theme-dark .source-preview pre { color: #f2f2f2; background: #3c3c3b; border: 1px solid #6284bb; }
 .theme-dark .no-selection { background: #3c3c3b; border-color: #6284bb; }
 .theme-dark .no-selection-mark { color: #f2f2f2; background: #01468a; }
 .theme-dark .empty-state { background: #3c3c3b; border-color: #6284bb; color: #f2f2f2; }
@@ -1252,9 +1187,6 @@ body { background: var(--app-background, #f2f2f2); }
   .markdown-editor .cm-content { padding: 10px 8px; }
   .editor-status { padding: 4px 6px; font-size: 7px; }
   .source-preview summary { padding: 6px 0; font-size: 9px; }
-  .json-details { flex-basis: 22px; min-height: 22px; }
-  .json-details summary { font-size: 8px; padding: 3px 1px; }
-  .json-details pre { right: 4px; bottom: 43px; width: calc(100vw - 28px); }
   footer { flex-basis: 22px; min-height: 22px; padding: 3px 0; font-size: 7px; }
   .message { top: 54px; right: 8px; max-width: calc(100vw - 16px); }
   .empty-state { padding: 10px; }
@@ -1268,7 +1200,6 @@ body { background: var(--app-background, #f2f2f2); }
   .editor-panel { padding-top: 8px; }
   .editor-heading { margin-bottom: 6px; }
   .field-counter { padding: 4px 6px; }
-  .json-details { flex-basis: 20px; min-height: 20px; }
   footer { flex-basis: 20px; min-height: 20px; padding: 2px 0; }
 }
 
