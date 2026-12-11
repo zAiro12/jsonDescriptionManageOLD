@@ -1,3 +1,5 @@
+import { build } from 'esbuild'
+
 await build({
   entryPoints: ['extension/extension.ts'],
   bundle: true,
