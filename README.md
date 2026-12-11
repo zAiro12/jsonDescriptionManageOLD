@@ -54,7 +54,7 @@ L'editor è basato su **CodeMirror 6** e include:
 | Grassetto | `**testo**` |
 | Corsivo | `*testo*` |
 | Barrato | `~~testo~~` |
-| Codice in linea | `\`codice\`` |
+| Codice in linea | `` `codice` `` |
 | Elenco puntato | `- elemento` |
 | Elenco numerato | `1. elemento` |
 | Citazione | `> citazione` |
@@ -222,8 +222,9 @@ jsonDescriptionManage/
 - **TypeScript** — tipizzazione di dati JSON e componenti.
 - **Vite** — sviluppo e build.
 - **CodeMirror 6** — editor di testo.
-- **\`vue-codemirror\`** — integrazione di CodeMirror in Vue.
+- **`vue-codemirror`** — integrazione di CodeMirror in Vue.
 - **`@codemirror/lang-markdown`** — linguaggio Markdown.
+- **`@codemirror/view`** — viste, selezioni e a capo automatico dell'editor.
 - **`@codemirror/theme-one-dark`** — tema scuro di CodeMirror.
 - **`localStorage`** — persistenza del workspace nel browser.
 
