@@ -347,6 +347,9 @@ function resetFile() {
         </div>
       </div>
       <div class="topbar-meta">
+        <a v-if="!isVsCode" class="extension-download" href="https://github.com/zAiro12/jsonDescriptionManage/releases/latest/download/json-description-manager.vsix" title="Scarica l'estensione per Visual Studio Code">
+          <span aria-hidden="true">↓</span> Estensione VS Code
+        </a>
         <span v-if="!isVsCode" class="storage-status" :class="{ 'storage-error': localSaveStatus === 'error' }">
           <span class="storage-dot"></span>
           {{ localSaveStatus === 'error' ? 'Memoria locale non disponibile' : localSaveStatus === 'saving' ? 'Salvataggio...' : 'Salvato in locale' }}
@@ -1141,6 +1144,31 @@ body { background: var(--app-background, #f2f2f2); }
   .editor-heading { margin-bottom: 6px; }
   .field-counter { padding: 4px 6px; }
   footer { flex-basis: 20px; min-height: 20px; padding: 2px 0; }
+}
+
+
+.extension-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid #6284bb;
+  border-radius: 5px;
+  color: #01468a;
+  background: #fff;
+  text-decoration: none;
+  font: 600 10px Aptos, Arial, sans-serif;
+  white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease;
+}
+.extension-download:hover { background: #eaf0f8; border-color: #01468a; }
+.theme-dark .extension-download { color: #f2f2f2; background: #3c3c3b; border-color: #6284bb; }
+.theme-dark .extension-download:hover { background: #01468a; border-color: #ff168e; }
+@media (max-width: 680px) {
+  .topbar-meta { gap: 6px; }
+  .extension-download { min-height: 26px; padding: 0 7px; font-size: 8px; }
 }
 
 </style>
