@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { EditorView } from '@codemirror/view'
 import { Codemirror as CodeMirror } from 'vue-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
@@ -21,9 +21,137 @@ const fileName = ref('Nessun file selezionato')
 const error = ref('')
 const notice = ref('')
 const activeId = ref('')
-const darkEditor = ref(false)
+type ThemeMode = 'dark' | 'light'
+const theme = ref<ThemeMode>('dark')
+const sidebarWidth = ref(292)
+const localSaveStatus = ref<'ready' | 'saving' | 'saved' | 'error'>('ready')
 const editorView = shallowRef<EditorView | null>(null)
-const extensions = computed(() => [markdown(), EditorView.lineWrapping, ...(darkEditor.value ? [oneDark] : [])])
+const extensions = computed(() => [
+  markdown(),
+  EditorView.lineWrapping,
+  ...(theme.value === 'dark' ? [oneDark] : []),
+])
+
+const STORAGE_KEY = 'jsonDescriptionManager.workspace.v2'
+let saveTimer: number | undefined
+let resizeStart: { x: number; width: number } | null = null
+
+type SavedWorkspace = {
+  version: 2
+  hasLoaded: boolean
+  data: JsonValue | null
+  fileName: string
+  activeId: string
+  theme: ThemeMode
+  sidebarWidth: number
+}
+
+function restoreWorkspace() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return
+
+    const saved = JSON.parse(raw) as Partial<SavedWorkspace>
+    if (saved.version !== 2) return
+
+    if (saved.theme === 'dark' || saved.theme === 'light') theme.value = saved.theme
+    if (typeof saved.sidebarWidth === 'number' && Number.isFinite(saved.sidebarWidth)) {
+      sidebarWidth.value = Math.max(220, Math.min(560, saved.sidebarWidth))
+    }
+    if (typeof saved.hasLoaded === 'boolean') {
+      hasLoaded.value = saved.hasLoaded
+      data.value = saved.hasLoaded ? (saved.data ?? null) : null
+    }
+    if (typeof saved.fileName === 'string') fileName.value = saved.fileName
+    if (typeof saved.activeId === 'string') activeId.value = saved.activeId
+    localSaveStatus.value = 'saved'
+  } catch {
+    localSaveStatus.value = 'error'
+  }
+}
+
+function persistWorkspace() {
+  try {
+    const snapshot: SavedWorkspace = {
+      version: 2,
+      hasLoaded: hasLoaded.value,
+      data: hasLoaded.value ? data.value : null,
+      fileName: fileName.value,
+      activeId: activeId.value,
+      theme: theme.value,
+      sidebarWidth: sidebarWidth.value,
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+    localSaveStatus.value = 'saved'
+  } catch {
+    localSaveStatus.value = 'error'
+  }
+}
+
+function scheduleWorkspaceSave() {
+  localSaveStatus.value = 'saving'
+  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(persistWorkspace, 350)
+}
+
+restoreWorkspace()
+document.documentElement.dataset.theme = theme.value
+
+watch(theme, (value) => {
+  document.documentElement.dataset.theme = value
+})
+
+watch(
+  [data, hasLoaded, fileName, activeId, theme, sidebarWidth],
+  scheduleWorkspaceSave,
+  { deep: true, flush: 'post' },
+)
+
+window.addEventListener('beforeunload', persistWorkspace)
+
+onBeforeUnmount(() => {
+  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+  persistWorkspace()
+  window.removeEventListener('beforeunload', persistWorkspace)
+})
+
+function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+}
+
+function startSidebarResize(event: PointerEvent) {
+  if (event.button !== 0) return
+  event.preventDefault()
+  resizeStart = { x: event.clientX, width: sidebarWidth.value }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function moveSidebarResize(event: PointerEvent) {
+  if (!resizeStart) return
+  const maxWidth = Math.min(560, Math.floor(window.innerWidth * 0.5))
+  sidebarWidth.value = Math.max(
+    220,
+    Math.min(maxWidth, resizeStart.width + event.clientX - resizeStart.x),
+  )
+}
+
+function stopSidebarResize(event: PointerEvent) {
+  resizeStart = null
+  const target = event.currentTarget as HTMLElement
+  if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId)
+}
+
+function handleSidebarResizeKey(event: KeyboardEvent) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  const delta = event.key === 'ArrowRight' ? 12 : -12
+  const maxWidth = Math.min(560, Math.floor(window.innerWidth * 0.5))
+  sidebarWidth.value = Math.max(220, Math.min(maxWidth, sidebarWidth.value + delta))
+}
+
+function resetSidebarWidth() {
+  sidebarWidth.value = 292
+}
 
 function isRecord(value: JsonValue): value is { [key: string]: JsonValue } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -219,7 +347,7 @@ function resetFile() {
 </script>
 
 <template>
-  <main class="app-shell">
+  <main class="app-shell" :class="{ 'theme-dark': theme === 'dark' }">
     <header class="topbar">
       <div class="brand-lockup">
         <span class="brand-accent"></span>
@@ -228,7 +356,13 @@ function resetFile() {
           <div class="brand-caption">LODESTAR · CONTENT WORKSPACE</div>
         </div>
       </div>
-      <span class="topbar-note">LOCAL TOOL</span>
+      <div class="topbar-meta">
+        <span class="storage-status" :class="{ 'storage-error': localSaveStatus === 'error' }">
+          <span class="storage-dot"></span>
+          {{ localSaveStatus === 'error' ? 'Memoria locale non disponibile' : localSaveStatus === 'saving' ? 'Salvataggio...' : 'Salvato in locale' }}
+        </span>
+        <span class="topbar-note">LOCAL TOOL</span>
+      </div>
     </header>
 
     <section class="page-heading">
@@ -246,6 +380,9 @@ function resetFile() {
           Importa JSON
           <input type="file" accept=".json,application/json" @change="loadFile" />
         </label>
+        <button class="button button-theme" type="button" :aria-pressed="theme === 'dark'" @click="toggleTheme">
+          {{ theme === 'dark' ? 'Tema chiaro' : 'Tema scuro' }}
+        </button>
         <button class="button button-primary" :disabled="!hasLoaded" @click="validateAndDownload">
           <span aria-hidden="true">↓</span> Valida e scarica
         </button>
@@ -264,7 +401,7 @@ function resetFile() {
       <span class="privacy-note">Il file non viene caricato su alcun server.</span>
     </section>
 
-    <section v-else class="workspace-grid">
+    <section v-else class="workspace-grid" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
       <aside class="tree-panel">
         <div class="tree-panel-heading">
           <div>
@@ -288,6 +425,25 @@ function resetFile() {
         </div>
         <button class="reset-button" @click="resetFile">Rimuovi file</button>
       </aside>
+
+      <div
+        class="resize-handle"
+        role="separator"
+        aria-label="Ridimensiona il pannello di navigazione"
+        aria-orientation="vertical"
+        :aria-valuenow="sidebarWidth"
+        aria-valuemin="220"
+        aria-valuemax="560"
+        tabindex="0"
+        @pointerdown="startSidebarResize"
+        @pointermove="moveSidebarResize"
+        @pointerup="stopSidebarResize"
+        @pointercancel="stopSidebarResize"
+        @keydown="handleSidebarResizeKey"
+        @dblclick="resetSidebarWidth"
+      >
+        <span></span>
+      </div>
 
       <section class="editor-panel">
         <div class="editor-heading">
@@ -326,9 +482,6 @@ function resetFile() {
               <button type="button" title="Linea orizzontale" @mousedown.prevent @click="insertHorizontalRule">―</button>
             </div>
             <div class="toolbar-spacer"></div>
-            <button type="button" class="theme-button" @mousedown.prevent @click="darkEditor = !darkEditor">
-              {{ darkEditor ? 'Tema chiaro' : 'Tema scuro' }}
-            </button>
           </div>
 
           <CodeMirror
@@ -705,6 +858,398 @@ footer {
   .message { top: 58px; right: 10px; max-width: calc(100vw - 20px); }
   .empty-state { padding: 12px; }
   .empty-state p { font-size: 11px; margin: 5px auto; }
+}
+
+
+
+/* Persisted, resizable, fixed-viewport workspace. */
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  min-width: 320px;
+  min-height: 0;
+  overflow: hidden;
+}
+body { overflow: hidden; }
+#app { min-height: 0; }
+.app-shell {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-background, #f2f2f2);
+  color: var(--app-text, #3c3c3b);
+}
+.topbar {
+  flex: 0 0 58px;
+  min-height: 58px;
+  height: 58px;
+}
+.topbar-meta { display: flex; align-items: center; gap: 18px; }
+.storage-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #64705e;
+  font: 600 10px Aptos, Arial, sans-serif;
+  letter-spacing: .02em;
+}
+.storage-dot { width: 7px; height: 7px; border-radius: 50%; background: #6284bb; }
+.storage-error { color: #ff168e; }
+.storage-error .storage-dot { background: #ff168e; }
+.page-heading {
+  flex: 0 0 auto;
+  min-height: 72px;
+  padding: 10px 0 12px;
+  align-items: center;
+}
+.page-heading h1 { font-size: clamp(22px, 2.4vw, 30px); }
+.page-heading p { font-size: 12px; }
+.page-actions { flex-wrap: nowrap; gap: 7px; }
+.page-actions .button { min-height: 34px; padding: 0 12px; font-size: 11px; }
+.workspace-grid {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  display: grid;
+  grid-template-columns: minmax(220px, var(--sidebar-width, 292px)) 7px minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+}
+.tree-panel {
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 13px 10px;
+}
+.tree-panel-heading { flex: 0 0 auto; }
+.tree-help { flex: 0 0 auto; margin: 9px 4px 10px; }
+.tree-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.tree-empty { flex: 1 1 auto; overflow: auto; }
+.reset-button { flex: 0 0 auto; margin-top: 10px; }
+.resize-handle {
+  grid-column: 2;
+  min-width: 7px;
+  width: 7px;
+  position: relative;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: transparent;
+  outline: none;
+}
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: #d6dbe2;
+  transition: background .12s ease, width .12s ease;
+}
+.resize-handle span {
+  position: absolute;
+  width: 3px;
+  height: 34px;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: transparent;
+}
+.resize-handle:hover::before,
+.resize-handle:focus-visible::before,
+.resize-handle:active::before {
+  left: 2px;
+  width: 3px;
+  background: var(--ls-glaucous);
+}
+.resize-handle:hover span,
+.resize-handle:focus-visible span { background: var(--ls-pink); }
+.resize-handle:focus-visible { outline: none; }
+.editor-panel {
+  grid-column: 3;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 9px;
+}
+.editor-heading { flex: 0 0 auto; margin-bottom: 10px; }
+.editor-surface {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.word-toolbar { flex: 0 0 auto; }
+.markdown-editor {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important;
+  overflow: hidden;
+}
+.markdown-editor .cm-editor { height: 100%; min-height: 0; }
+.markdown-editor .cm-scroller {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.editor-status { flex: 0 0 auto; }
+.source-preview {
+  flex: 0 0 auto;
+  max-height: 34vh;
+  overflow: auto;
+}
+.no-selection { min-height: 0; flex: 1 1 0; }
+.json-details {
+  position: relative;
+  flex: 0 0 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  z-index: 5;
+}
+.json-details summary {
+  padding: 4px 2px;
+  line-height: 16px;
+}
+.json-details pre {
+  position: fixed;
+  right: 24px;
+  bottom: 48px;
+  width: min(620px, calc(100vw - 48px));
+  max-height: min(48vh, 360px);
+  z-index: 30;
+  box-shadow: 0 12px 36px rgb(42 49 66 / 18%);
+}
+footer {
+  flex: 0 0 24px;
+  min-height: 24px;
+  padding: 4px 0 5px;
+}
+.message {
+  position: fixed;
+  z-index: 60;
+  top: 68px;
+  right: 24px;
+  max-width: min(460px, calc(100vw - 48px));
+  margin: 0;
+  box-shadow: 0 8px 26px rgb(42 49 66 / 12%);
+}
+.empty-state {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: 6px;
+}
+
+/* Lodestar dark theme: Gunmetal and Anthracite surfaces, Frost Grey text. */
+:root[data-theme='dark'] {
+  --app-background: #2a3142;
+  --app-text: #f2f2f2;
+  --app-muted: #d4d7df;
+  --app-surface: #3c3c3b;
+  --app-surface-raised: #2a3142;
+  --app-border: #6284bb;
+  --app-hover: #01468a;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --app-background: #f2f2f2;
+  --app-text: #3c3c3b;
+  --app-muted: #69717e;
+  --app-surface: #ffffff;
+  --app-surface-raised: #f9f9f9;
+  --app-border: #dfe2e7;
+  --app-hover: #e8eef7;
+  color-scheme: light;
+}
+body { background: var(--app-background, #f2f2f2); }
+.theme-dark {
+  background: var(--app-background);
+  color: var(--app-text);
+}
+.theme-dark .topbar { border-bottom-color: #6284bb; }
+.theme-dark .brand-name,
+.theme-dark .page-heading h1,
+.theme-dark .file-meta strong,
+.theme-dark .tree-panel-heading h2,
+.theme-dark .editor-heading h2,
+.theme-dark .no-selection h3 { color: #f2f2f2; }
+.theme-dark .brand-caption,
+.theme-dark .topbar-note,
+.theme-dark .file-meta-label,
+.theme-dark .page-heading p,
+.theme-dark .tree-help,
+.theme-dark .editor-heading p,
+.theme-dark .no-selection p,
+.theme-dark footer { color: #d4d7df; }
+.theme-dark .storage-status { color: #f2f2f2; }
+.theme-dark .workspace-grid { background: #2a3142; border-color: #6284bb; }
+.theme-dark .tree-panel { background: #3c3c3b; border-right-color: #6284bb; }
+.theme-dark .tree-panel {
+  --tree-text: #f2f2f2;
+  --tree-muted: #d4d7df;
+  --tree-hover: #01468a;
+  --tree-count-bg: #2a3142;
+  --tree-count-text: #f2f2f2;
+  --tree-active-bg: #01468a;
+  --tree-active-border: #6284bb;
+}
+.theme-dark .tree-total,
+.theme-dark .field-counter { color: #f2f2f2; background: #01468a; }
+.theme-dark .tree-empty,
+.theme-dark .tree-empty code { color: #f2f2f2; }
+.theme-dark .reset-button { border-top-color: #6284bb; color: #f2f2f2; }
+.theme-dark .reset-button:hover { color: #ff168e; }
+.theme-dark .resize-handle::before { background: #6284bb; }
+.theme-dark .resize-handle:hover::before,
+.theme-dark .resize-handle:focus-visible::before,
+.theme-dark .resize-handle:active::before { background: #ff168e; }
+.theme-dark .editor-panel { background: #2a3142; }
+.theme-dark .editor-surface { background: #2a3142; border-color: #6284bb; }
+.theme-dark .word-toolbar { background: #3c3c3b; border-bottom-color: #6284bb; }
+.theme-dark .toolbar-group button { color: #f2f2f2; }
+.theme-dark .toolbar-group button:hover { color: #f2f2f2; background: #01468a; border-color: #6284bb; }
+.theme-dark .toolbar-divider { background: #6284bb; }
+.theme-dark .markdown-editor .cm-editor { background: #2a3142; color: #f2f2f2; }
+.theme-dark .markdown-editor .cm-gutters { background: #3c3c3b; color: #d4d7df; border-right-color: #6284bb; }
+.theme-dark .markdown-editor .cm-activeLineGutter,
+.theme-dark .markdown-editor .cm-activeLine { background: #3c3c3b; }
+.theme-dark .markdown-editor .cm-cursor { border-left-color: #ff168e; }
+.theme-dark .editor-status { color: #d4d7df; }
+.theme-dark .source-preview { border-top-color: #6284bb; }
+.theme-dark .source-preview summary,
+.theme-dark .json-details summary { color: #f2f2f2; }
+.theme-dark .source-preview pre,
+.theme-dark .json-details pre { color: #f2f2f2; background: #3c3c3b; border: 1px solid #6284bb; }
+.theme-dark .json-details pre { box-shadow: 0 12px 36px rgb(0 0 0 / 35%); }
+.theme-dark .no-selection { background: #3c3c3b; border-color: #6284bb; }
+.theme-dark .no-selection-mark { color: #f2f2f2; background: #01468a; }
+.theme-dark .empty-state { background: #3c3c3b; border-color: #6284bb; color: #f2f2f2; }
+.theme-dark .empty-state h2,
+.theme-dark .empty-state p,
+.theme-dark .privacy-note { color: #f2f2f2; }
+.theme-dark .empty-state code { color: #f2f2f2; background: #01468a; }
+.theme-dark .empty-symbol { color: #f2f2f2; border-color: #6284bb; }
+.theme-dark .button-secondary,
+.theme-dark .button-theme { color: #f2f2f2; background: #3c3c3b; border-color: #6284bb; }
+.theme-dark .button-secondary:hover,
+.theme-dark .button-theme:hover { background: #01468a; border-color: #6284bb; }
+.theme-dark .button-primary { color: #f2f2f2; background: #01468a; }
+.theme-dark .button-primary:hover { background: #6284bb; color: #2a3142; }
+.theme-dark .message-success { color: #f2f2f2; background: #01468a; border-left-color: #ff168e; }
+.theme-dark .message-error { color: #f2f2f2; background: #3c3c3b; border-left-color: #ff168e; }
+.theme-dark footer { border-top-color: #6284bb; }
+
+/* Fixed viewport and independent scroll areas on compact screens. */
+@media (max-width: 900px) {
+  .app-shell { padding: 0 18px; }
+  .page-heading {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .page-actions { width: auto; margin-left: auto; justify-content: flex-end; }
+  .workspace-grid { grid-template-columns: minmax(220px, var(--sidebar-width, 250px)) 7px minmax(0,1fr); }
+  .editor-panel { padding: 12px 10px 8px; }
+  .word-toolbar { gap: 4px; padding: 5px; }
+}
+@media (max-width: 680px) {
+  .app-shell { padding: 0 10px; }
+  .topbar { flex-basis: 50px; min-height: 50px; }
+  .brand-name { font-size: 10px; }
+  .brand-caption { font-size: 8px; }
+  .topbar-meta { gap: 8px; }
+  .storage-status { font-size: 8px; }
+  .topbar-note { display: none; }
+  .page-heading {
+    min-height: 56px;
+    padding: 6px 0;
+    gap: 4px;
+  }
+  .page-heading > div:first-child { min-width: 0; }
+  .page-heading h1 { font-size: 19px; margin: 2px 0; }
+  .page-heading p { display: none; }
+  .page-heading .eyebrow { font-size: 8px; }
+  .page-actions { gap: 4px; }
+  .file-meta { display: none; }
+  .page-actions .button { min-height: 30px; padding: 0 7px; font-size: 9px; }
+  .workspace-grid {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(105px, 24%) minmax(0,1fr);
+  }
+  .tree-panel {
+    grid-column: 1;
+    grid-row: 1;
+    border-right: 0;
+    border-bottom: 1px solid #e0e3e8;
+    padding: 7px 8px 5px;
+  }
+  .theme-dark .tree-panel { border-bottom-color: #6284bb; }
+  .tree-panel-heading h2 { font-size: 14px; }
+  .tree-help { display: none; }
+  .tree-scroll { margin-top: 4px; }
+  .reset-button { display: none; }
+  .resize-handle { display: none; }
+  .editor-panel {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 8px 6px 5px;
+  }
+  .editor-heading { margin-bottom: 6px; gap: 5px; }
+  .editor-heading h2 { font-size: 11px; margin: 2px 0; }
+  .editor-heading p { display: none; }
+  .field-counter { padding: 4px 5px; font-size: 7px; }
+  .word-toolbar { gap: 2px; padding: 3px; }
+  .toolbar-group { gap: 1px; }
+  .toolbar-group button { height: 24px; min-width: 23px; padding: 0 4px; font-size: 9px; }
+  .toolbar-divider { height: 17px; }
+  .markdown-editor .cm-content { padding: 10px 8px; }
+  .editor-status { padding: 4px 6px; font-size: 7px; }
+  .source-preview summary { padding: 6px 0; font-size: 9px; }
+  .json-details { flex-basis: 22px; min-height: 22px; }
+  .json-details summary { font-size: 8px; padding: 3px 1px; }
+  .json-details pre { right: 4px; bottom: 43px; width: calc(100vw - 28px); }
+  footer { flex-basis: 22px; min-height: 22px; padding: 3px 0; font-size: 7px; }
+  .message { top: 54px; right: 8px; max-width: calc(100vw - 16px); }
+  .empty-state { padding: 10px; }
+  .empty-state p { font-size: 10px; margin: 4px auto; }
+}
+@media (max-height: 650px) {
+  .topbar { flex-basis: 48px; min-height: 48px; }
+  .page-heading { min-height: 58px; padding: 5px 0; }
+  .page-heading h1 { font-size: 22px; }
+  .tree-panel { padding-top: 8px; }
+  .editor-panel { padding-top: 8px; }
+  .editor-heading { margin-bottom: 6px; }
+  .field-counter { padding: 4px 6px; }
+  .json-details { flex-basis: 20px; min-height: 20px; }
+  footer { flex-basis: 20px; min-height: 20px; padding: 2px 0; }
 }
 
 </style>
