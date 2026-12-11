@@ -11,7 +11,7 @@
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white" />
   <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white" />
   <img alt="CodeMirror" src="https://img.shields.io/badge/Editor-CodeMirror%206-1f6feb" />
-  <img alt="License" src="https://img.shields.io/badge/License-Not%20specified-lightgrey" />
+  <img alt="Browser only" src="https://img.shields.io/badge/Execution-Browser--only-6284bb" />
 </p>
 
 ---
@@ -222,6 +222,7 @@ jsonDescriptionManage/
 - **TypeScript** — tipizzazione di dati JSON e componenti.
 - **Vite** — sviluppo e build.
 - **CodeMirror 6** — editor di testo.
+- **\`vue-codemirror\`** — integrazione di CodeMirror in Vue.
 - **`@codemirror/lang-markdown`** — linguaggio Markdown.
 - **`@codemirror/theme-one-dark`** — tema scuro di CodeMirror.
 - **`localStorage`** — persistenza del workspace nel browser.
