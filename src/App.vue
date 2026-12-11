@@ -34,6 +34,7 @@ const extensions = computed(() => [
 
 const STORAGE_KEY = 'jsonDescriptionManager.workspace.v2'
 let saveTimer: number | undefined
+let noticeTimer: number | undefined
 let resizeStart: { x: number; width: number } | null = null
 
 type SavedWorkspace = {
@@ -94,6 +95,15 @@ function scheduleWorkspaceSave() {
   saveTimer = window.setTimeout(persistWorkspace, 350)
 }
 
+function showNotice(message: string, duration = 2800) {
+  if (noticeTimer !== undefined) window.clearTimeout(noticeTimer)
+  notice.value = message
+  noticeTimer = window.setTimeout(() => {
+    notice.value = ''
+    noticeTimer = undefined
+  }, duration)
+}
+
 restoreWorkspace()
 document.documentElement.dataset.theme = theme.value
 
@@ -111,6 +121,7 @@ window.addEventListener('beforeunload', persistWorkspace)
 
 onBeforeUnmount(() => {
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+  if (noticeTimer !== undefined) window.clearTimeout(noticeTimer)
   persistWorkspace()
   window.removeEventListener('beforeunload', persistWorkspace)
 })
@@ -240,7 +251,7 @@ async function loadFile(event: Event) {
     fileName.value = file.name
     activeId.value = ''
     editorView.value = null
-    notice.value = `File caricato: ${file.name}`
+    showNotice(`File caricato: ${file.name}`)
   } catch (err) {
     hasLoaded.value = false
     data.value = null
@@ -268,7 +279,7 @@ function validateAndDownload() {
     anchor.click()
     anchor.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    notice.value = 'JSON valido: download avviato.'
+    showNotice('JSON valido: download avviato.')
   } catch (err) {
     error.value = err instanceof Error ? `Validazione non superata: ${err.message}` : 'Errore durante la validazione.'
   }
