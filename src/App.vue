@@ -32,36 +32,57 @@ const extensions = computed(() => [
   ...(theme.value === 'dark' ? [oneDark] : []),
 ])
 
-const STORAGE_KEY = 'jsonDescriptionManager.workspace.v2'
+declare global {
+  interface Window {
+    acquireVsCodeApi?: () => { postMessage: (message: unknown) => void }
+  }
+}
+
+const vscode = typeof window.acquireVsCodeApi === 'function' ? window.acquireVsCodeApi() : null
+const isVsCode = vscode !== null
 let saveTimer: number | undefined
 let noticeTimer: number | undefined
 let resizeStart: { x: number; width: number } | null = null
 
-type SavedWorkspace = {
-  version: 2
-  hasLoaded: boolean
-  data: JsonValue | null
-  fileName: string
-  activeId: string
-  theme: ThemeMode
-  sidebarWidth: number
+function sendDocumentToHost() {
+  if (!vscode || !hasLoaded.value) return
+  const serialized = JSON.stringify(data.value, null, 2)
+  if (typeof serialized === 'string') vscode.postMessage({ type: 'edit', text: serialized + '\\n' })
+}
+
+function handleHostMessage(event: MessageEvent) {
+  const message = event.data as { type?: string; text?: string; fileName?: string }
+  if (message.type !== 'document' || typeof message.text !== 'string') return
+  try {
+    const parsed: unknown = JSON.parse(message.text)
+    const current = hasLoaded.value ? JSON.stringify(data.value, null, 2) + '\\n' : ''
+    if (current !== message.text) {
+      data.value = parsed as JsonValue
+      hasLoaded.value = true
+      activeId.value = ''
+      editorView.value = null
+    }
+    fileName.value = message.fileName ?? 'JSON'
+    error.value = ''
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Il documento JSON non è valido.'
+  }
 }
 
 function restoreWorkspace() {
+  if (isVsCode) return
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem('jsonDescriptionManager.workspace.v2')
     if (!raw) return
-
-    const saved = JSON.parse(raw) as Partial<SavedWorkspace>
+    const saved = JSON.parse(raw) as Record<string, unknown>
     if (saved.version !== 2) return
-
     if (saved.theme === 'dark' || saved.theme === 'light') theme.value = saved.theme
     if (typeof saved.sidebarWidth === 'number' && Number.isFinite(saved.sidebarWidth)) {
       sidebarWidth.value = Math.max(220, Math.min(560, saved.sidebarWidth))
     }
     if (typeof saved.hasLoaded === 'boolean') {
       hasLoaded.value = saved.hasLoaded
-      data.value = saved.hasLoaded ? (saved.data ?? null) : null
+      data.value = saved.hasLoaded ? (saved.data as JsonValue ?? null) : null
     }
     if (typeof saved.fileName === 'string') fileName.value = saved.fileName
     if (typeof saved.activeId === 'string') activeId.value = saved.activeId
@@ -72,8 +93,9 @@ function restoreWorkspace() {
 }
 
 function persistWorkspace() {
+  if (isVsCode) return
   try {
-    const snapshot: SavedWorkspace = {
+    window.localStorage.setItem('jsonDescriptionManager.workspace.v2', JSON.stringify({
       version: 2,
       hasLoaded: hasLoaded.value,
       data: hasLoaded.value ? data.value : null,
@@ -81,8 +103,7 @@ function persistWorkspace() {
       activeId: activeId.value,
       theme: theme.value,
       sidebarWidth: sidebarWidth.value,
-    }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+    }))
     localSaveStatus.value = 'saved'
   } catch {
     localSaveStatus.value = 'error'
@@ -90,6 +111,10 @@ function persistWorkspace() {
 }
 
 function scheduleWorkspaceSave() {
+  if (isVsCode) {
+    sendDocumentToHost()
+    return
+  }
   localSaveStatus.value = 'saving'
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(persistWorkspace, 350)
@@ -117,13 +142,19 @@ watch(
   { deep: true, flush: 'post' },
 )
 
-window.addEventListener('beforeunload', persistWorkspace)
+if (isVsCode) {
+  window.addEventListener('message', handleHostMessage)
+  vscode?.postMessage({ type: 'ready' })
+} else {
+  window.addEventListener('beforeunload', persistWorkspace)
+}
 
 onBeforeUnmount(() => {
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   if (noticeTimer !== undefined) window.clearTimeout(noticeTimer)
   persistWorkspace()
   window.removeEventListener('beforeunload', persistWorkspace)
+  window.removeEventListener('message', handleHostMessage)
 })
 
 function toggleTheme() {
@@ -261,6 +292,11 @@ async function loadFile(event: Event) {
 }
 
 function validateAndDownload() {
+  if (isVsCode) {
+    sendDocumentToHost()
+    showNotice('JSON valido: usa Salva di VS Code per salvare il file.')
+    return
+  }
   error.value = ''
   notice.value = ''
   if (!hasLoaded.value) return
@@ -367,11 +403,11 @@ function resetFile() {
         </div>
       </div>
       <div class="topbar-meta">
-        <span class="storage-status" :class="{ 'storage-error': localSaveStatus === 'error' }">
+        <span v-if="!isVsCode" class="storage-status" :class="{ 'storage-error': localSaveStatus === 'error' }">
           <span class="storage-dot"></span>
           {{ localSaveStatus === 'error' ? 'Memoria locale non disponibile' : localSaveStatus === 'saving' ? 'Salvataggio...' : 'Salvato in locale' }}
         </span>
-        <span class="topbar-note">LOCAL TOOL</span>
+        <span class="topbar-note">{{ isVsCode ? 'VS CODE EDITOR' : 'LOCAL TOOL' }}</span>
       </div>
     </header>
 
@@ -386,14 +422,14 @@ function resetFile() {
           <span class="file-meta-label">FILE ATTIVO</span>
           <strong :title="fileName">{{ fileName }}</strong>
         </div>
-        <label class="button button-secondary">
+        <label v-if="!isVsCode" class="button button-secondary">
           Importa JSON
           <input type="file" accept=".json,application/json" @change="loadFile" />
         </label>
         <button class="button button-theme" type="button" :aria-pressed="theme === 'dark'" @click="toggleTheme">
           {{ theme === 'dark' ? 'Tema chiaro' : 'Tema scuro' }}
         </button>
-        <button class="button button-primary" :disabled="!hasLoaded" @click="validateAndDownload">
+        <button v-if="!isVsCode" class="button button-primary" :disabled="!hasLoaded" @click="validateAndDownload">
           <span aria-hidden="true">↓</span> Valida e scarica
         </button>
       </div>
@@ -407,8 +443,8 @@ function resetFile() {
       <span class="eyebrow">PRONTO PER INIZIARE</span>
       <h2>Carica un file JSON</h2>
       <p>Il contenuto viene elaborato interamente nel browser. Individuerò automaticamente tutti i campi <code>description</code> testuali, anche negli oggetti e negli array annidati.</p>
-      <label class="button button-primary empty-upload">Seleziona file JSON<input type="file" accept=".json,application/json" @change="loadFile" /></label>
-      <span class="privacy-note">Il file non viene caricato su alcun server.</span>
+      <label v-if="!isVsCode" class="button button-primary empty-upload">Seleziona file JSON<input type="file" accept=".json,application/json" @change="loadFile" /></label>
+      <span class="privacy-note">{{ isVsCode ? 'Apri un file JSON con JSON Description Manager.' : 'Il file non viene caricato su alcun server.' }}</span>
     </section>
 
     <section v-else class="workspace-grid" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
@@ -433,7 +469,7 @@ function resetFile() {
         <div v-else class="tree-empty">
           Nessun campo <code>description</code> testuale trovato nel file.
         </div>
-        <button class="reset-button" @click="resetFile">Rimuovi file</button>
+        <button v-if="!isVsCode" class="reset-button" @click="resetFile">Rimuovi file</button>
       </aside>
 
       <div
@@ -523,7 +559,7 @@ function resetFile() {
 
     <footer>
       <span>JSON DESCRIPTION MANAGER</span>
-      <span>LODESTAR · CLIENT-SIDE WORKSPACE</span>
+      <span>{{ isVsCode ? 'LODESTAR · VS CODE WORKSPACE' : 'LODESTAR · CLIENT-SIDE WORKSPACE' }}</span>
     </footer>
   </main>
 </template>
