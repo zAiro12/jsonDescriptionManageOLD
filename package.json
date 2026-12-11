@@ -90,5 +90,8 @@
         "priority": "option"
       }
     ]
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
